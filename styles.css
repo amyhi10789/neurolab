@@ -162,7 +162,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   border-radius: 50%; background: #ffffffad; color: #574964; font-size: 14px;
 }
 .help:hover { color: white; background: #655179 }
-.workspace { background: var(--dots), #fcfbf9 }
+.workspace { position: relative; background: var(--dots), #fcfbf9 }
 .workspace-toolbar { padding: 14px 18px; background: #fcfbf9ef; border-bottom: 1px solid var(--line) }
 .task-pill-wrap { gap: 7px; min-width: 0 }
 .task-icon { display: grid; place-items: center; color: var(--violet) }
@@ -170,9 +170,23 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .toolbar-actions { gap: 0 }
 .tool-button { font-size: 13px; padding-inline: 8px }
 .canvas { overflow: auto; overscroll-behavior: contain; flex: 1; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: #ded6e5 transparent }
-#canvasArea { position: relative; background: var(--dots), #fcfbf9; cursor: grab }
+#canvasArea { position: relative; overflow: clip; background: var(--dots), #fcfbf9; cursor: grab }
+#networkColumn, .drag-ghost { transform-origin: top left }
+.view-controls {
+  position: absolute; right: 20px; bottom: 20px; display: flex; align-items: center;
+  gap: 2px; padding: 4px; border: 1px solid #e2dae9; border-radius: 16px;
+  background: white; box-shadow: 0 3px 12px #392f4410; color: #58486a;
+}
+.view-controls button { display: grid; place-items: center; min-width: 34px; height: 34px; border-radius: 11px }
+.view-controls button:hover:not(:disabled) { background: var(--mist); color: var(--violet) }
+.view-controls svg { width: 18px; height: 18px; stroke-width: 2.3 }
+#zoomReset { min-width: 51px; font-size: 13px; font-variant-numeric: tabular-nums }
+#centerWorkspace { margin-left: 4px; background: var(--mist); color: var(--violet) }
+#centerWorkspace:hover { background: #e6daff }
+.grabbing .view-controls { pointer-events: none; opacity: .3 }
 #networkColumn, .stack { position: absolute }
 .stack { display: flex; flex-direction: column; align-items: flex-start; width: max-content; max-width: min(425px, 100vw - 40px); pointer-events: none; scroll-margin: 32px 10px }
+.stack:has([data-param="in_features"]) { max-width: min(520px, 100vw - 40px) }
 .stack .piece { font-size: 17px; min-height: 65px; padding: 16px 12px 10px 18px; pointer-events: auto; touch-action: none }
 .stack .piece + .piece { margin-top: -2px }
 .stack .outline { stroke-width: 2px; stroke: color-mix(in srgb, var(--piece) 48%,var(--ink)) }
@@ -183,7 +197,8 @@ button.train-chip:hover:not(:disabled) { background: white }
 #group-events h3 { margin-bottom: 25px }
 #group-events .add-block { padding-block: 10px; white-space: nowrap }
 #group-events .train-chip { font-size: 13px; padding: 2px 5px; gap: 2px }
-.model-block { gap: 6px }
+.model-block { --block-width: 425px; max-width: min(100%, var(--block-width)); gap: 6px }
+.model-block:has([data-param="in_features"]) { --block-width: 520px }
 .block-content, .parameter { display: flex; align-items: center; gap: 8px }
 .block-content { flex-wrap: wrap; min-width: 0; margin-right: 5px; gap: 8px 13px }
 .block-content strong { font-weight: 950; letter-spacing: -.25px; overflow-wrap: anywhere }
@@ -221,7 +236,7 @@ button.train-chip:hover:not(:disabled) { background: white }
 /* The bottom arm follows the last layer, with space for an empty pocket. */
 .stack:has(.control-block)::after { content: ""; height: 28px }
 .stack .control-block:last-child { margin-bottom: 56px }
-.control-block ~ .model-block { margin-left: 22px; max-width: calc(100% - 22px) }
+.control-block ~ .model-block { margin-left: 22px; max-width: calc(min(100%, var(--block-width)) - 22px) }
 .piece.control-block { display: grid; grid-template-columns: 100%; width: 355px; gap: 9px; padding: 16px 15px 12px }
 .control-block .outline path { pointer-events: visiblePainted }
 .drag-ghost .control-block .outline path { pointer-events: none }

@@ -20,13 +20,13 @@ const categoryMeta = {
   convolution: { label: 'Convolution', color: '#ffaca5', icon: icons.convolution },
   activation: { label: 'Activations', color: '#dac3ff', icon: icons.activation },
   pooling: { label: 'Pooling', color: '#bcdcff', icon: icons.pooling },
-  normalization: { label: 'Norm + dropout', color: '#aee8d9', icon: icons.normalization }
+  normalization: { label: 'Normalization & dropout', color: '#aee8d9', icon: icons.normalization }
 };
 
 const blockCatalog = {
   control: { name: 'Train model with', category: 'control', signature: 'Train model with dataset, epochs, learning rate, optimizer', summary: 'Wrap your layers in this block.', help: 'Snap this block under a Train event and drag layers into the opening. The dataset chooses the examples. Each epoch is one pass through them. Learning rate sets the step size. The optimizer decides how to update weights. Try Adam at 0.001 first. This demo uses small example models and sample data.' },
   train: { name: 'when Train clicked', signature: 'when Train clicked', category: 'events', summary: 'Starts simulated training.', help: 'Drag a layer close to the bottom tab until it lights up, then release to connect it. You can experiment with multiple events. To simulate training, connect your layers in one stack with a single Train event.' },
-  linear: { name: 'nn.Linear', signature: 'nn.Linear(in, out)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces.', params: [{ key: 'in_features', label: 'in', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out', value: 16, type: 'number', min: 1 }] },
+  linear: { name: 'nn.Linear', signature: 'nn.Linear(in_features, out_features)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces.', params: [{ key: 'in_features', label: 'in_features', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out_features', value: 16, type: 'number', min: 1 }] },
   identity: { name: 'nn.Identity', signature: 'nn.Identity()', category: 'basic', summary: 'Passes data through without changing it.', help: 'An Identity layer returns its input unchanged. It is useful as a placeholder while you experiment with different model shapes.', params: [] },
   flatten: { name: 'nn.Flatten', signature: 'nn.Flatten()', category: 'basic', imageOnly: true, summary: 'Turns image grids into one long list.', help: 'Flatten keeps the batch dimension and combines the other dimensions into a single feature vector, often before a Linear layer.', params: [] },
   unflatten: { name: 'nn.Unflatten', signature: 'nn.Unflatten(dim, size)', category: 'basic', imageOnly: true, summary: 'Reshapes a feature list back into a grid.', help: 'Unflatten expands one dimension into a shape you provide. It is useful when moving from Linear layers back to image-like data.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }, { key: 'unflattened_size', label: 'size', value: '16, 4, 4', type: 'text' }] },
@@ -123,7 +123,7 @@ function selectTask(taskKey, saved = null) {
   state.history = [];
   state.projectId = saved?.id ?? uid();
   state.stacks = structuredClone(saved?.stacks ?? []);
-  state.view = saved?.view ?? {x: 0, y: 0};
+  state.view = saved?.view ?? { x: 0, y: 0 };
   $('#projectTitle').value = saved?.title ?? nextProjectName(taskKey);
   state.defaults = {
     dataset: saved?.dataset || task.datasets[0].id,
@@ -162,7 +162,6 @@ function renderCategories() {
 
 function paletteLabel(key, block) {
   if (key === 'train') return `when <span class="train-chip">${playIcon} Train</span> clicked`;
-  if (key === 'linear') return 'nn.Linear &nbsp;in <i></i> out <i></i>';
   return block.signature;
 }
 
@@ -173,7 +172,7 @@ function renderLibrary() {
     const blocks = Object.entries(blockCatalog).filter(([, block]) =>
       block.category === category && (!block.imageOnly || state.task === 'image') &&
       (!block.classificationOnly || state.task !== 'regression') &&
-      `${block.signature} ${block.summary} ${meta.label}`.toLowerCase().includes(query));
+      `${block.name} ${block.signature} ${meta.label}`.toLowerCase().includes(query));
     if (!blocks.length) return '';
     return `<section id="group-${category}" style="--piece:${meta.color}">
       <h3>${meta.label}</h3>
@@ -193,7 +192,7 @@ function renderLibrary() {
 
 function updateDatasetDetails(control) {
   const dataset = selectedDataset(control);
-  const {stack} = locateBlock(control.id);
+  const { stack } = locateBlock(control.id);
   const layers = stack.blocks.filter(isLayer);
   const first = layers[0], last = layers.at(-1);
   if (first?.type === 'linear') first.in_features = dataset.inputs;
@@ -246,7 +245,7 @@ function toggleLab(open) {
 }
 
 function modelJSON() {
-  const {dataset, learning_rate, epochs, optimizer} = trainingSettings();
+  const { dataset, learning_rate, epochs, optimizer } = trainingSettings();
   return {
     project: $('#projectTitle').value,
     task: state.task,
@@ -257,7 +256,7 @@ function modelJSON() {
       catalog.params.forEach(param => { params[param.key] = block[param.key] ?? param.value; });
       return { type: catalog.name.replace('nn.', ''), params };
     }),
-    training: {learning_rate, epochs, optimizer}
+    training: { learning_rate, epochs, optimizer }
   };
 }
 
@@ -319,11 +318,11 @@ function drawChart(metricName, limit) {
   svg.innerHTML = `
     <defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c6fff" stop-opacity=".28"/><stop offset="1" stop-color="#4c6fff" stop-opacity="0"/></linearGradient></defs>
     ${guideValues.map(value => {
-      const gy = padY + value * (height - padY * 2);
-      const tick = max - value * (max - min);
-      const label = metricName === 'metric' && state.task !== 'regression' ? Math.round(tick * 100) + '%' : tick.toFixed(2);
-      return `<line x1="${padX}" y1="${gy}" x2="${width - 12}" y2="${gy}" stroke="#e8ebf2" stroke-width="1"/><text x="5" y="${gy + 3}" fill="#8d96aa" font-size="8" stroke="none">${label}</text>`;
-    }).join('')}
+    const gy = padY + value * (height - padY * 2);
+    const tick = max - value * (max - min);
+    const label = metricName === 'metric' && state.task !== 'regression' ? Math.round(tick * 100) + '%' : tick.toFixed(2);
+    return `<line x1="${padX}" y1="${gy}" x2="${width - 12}" y2="${gy}" stroke="#e8ebf2" stroke-width="1"/><text x="5" y="${gy + 3}" fill="#8d96aa" font-size="8" stroke="none">${label}</text>`;
+  }).join('')}
     <polygon points="${area}" fill="url(#chartFill)" stroke="none"/>
     <polyline points="${points}" fill="none" stroke="#4c6fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="${x(data.length - 1)}" cy="${y(data[data.length - 1])}" r="4" fill="#fff" stroke="#4c6fff" stroke-width="2.5"/>
@@ -340,8 +339,8 @@ function openBlockMenu(block) {
   closeBlockMenu();
   const menu = $('.layer-menu', block);
   menu.hidden = false;
-  menu.scrollIntoView({block: 'nearest'});
-  $('button:not(:disabled)', menu).focus({preventScroll: true});
+  menu.scrollIntoView({ block: 'nearest' });
+  $('button:not(:disabled)', menu).focus({ preventScroll: true });
 }
 
 function bindEvents() {
@@ -360,7 +359,7 @@ function bindEvents() {
       $('#blockSearch').value = '';
       renderLibrary();
     }
-    $(`#group-${button.dataset.category}`).scrollIntoView({block: 'start'});
+    $(`#group-${button.dataset.category}`).scrollIntoView({ block: 'start' });
   });
   $('#blockSearch').addEventListener('input', renderLibrary);
   $('#blockList').addEventListener('click', event => {
@@ -399,7 +398,7 @@ function bindEvents() {
     }
     if (!target.closest('button, input, select, label')) {
       const block = target.closest('[data-block-id]');
-      block?.focus({preventScroll: true});
+      block?.focus({ preventScroll: true });
       if (block && event.pointerType === 'touch') openBlockMenu(block);
     }
     const move = target.closest('[data-move]');
@@ -439,7 +438,7 @@ function bindEvents() {
     state.stacks = [];
     state.history = [];
     resetResults();
-    renderWorkspace({x: 0, y: 0});
+    renderWorkspace({ x: 0, y: 0 });
     saveProject();
     showToast('Workspace cleared');
   });

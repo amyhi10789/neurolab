@@ -18,6 +18,10 @@ Choose a task to create a new project. Use the person icon in the upper right of
 
 Projects are saved in this browser for the address you used to open NeuroLab. Use the same browser profile, hostname and port to see them again. Clearing site data removes these saves.
 
+## Moving around the workspace
+
+Place your pointer over a block and pinch on the trackpad to zoom around it. You can also hold Ctrl and scroll. Scroll with two fingers or drag empty space to pan. The toolbar lets you zoom around the center, click the percentage to reset to 100%, or center all blocks in view.
+
 ## Prototype features
 
 - Numerical classification, numerical regression, and image classification project flows

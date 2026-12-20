@@ -33,12 +33,17 @@ function positionElement(element, { x, y }) {
   element.style.top = `${y}px`;
 }
 
+function isLayer(block) {
+  return block.type !== 'train' && block.type !== 'control';
+}
+
 function modelLayers() {
-  return state.stacks.flatMap(stack => stack.blocks).filter(b => b.type !== 'train');
+  return state.stacks.flatMap(stack => stack.blocks).filter(isLayer);
 }
 
 function createBlock(type) {
   const block = { id: uid(), type };
+  if (type === 'control') return {...block, ...state.defaults};
   for (const param of blockCatalog[type].params || []) block[param.key] = param.value;
   return block;
 }
@@ -67,7 +72,8 @@ function renderWorkspace(view = canvasView()) {
   sizeCanvas(view);
   const count = modelLayers().length;
   $('#modelSummary').textContent = `${count} ${count === 1 ? 'layer' : 'layers'} · Simulated training`;
-  $('#trainButton').disabled = !state.stacks.length || state.training;
+  updateTrainButtons();
+  if (!state.training && !state.hasResults) showSetupHint();
   updateUndo();
 }
 
@@ -93,7 +99,7 @@ function duplicateBlock(id) {
 function moveBlock(id, delta) {
   const { stack, index } = locateBlock(id);
   const target = stack.blocks[index + delta];
-  if (!target || target.type === 'train') return;
+  if (!target || !isLayer(target) || !isLayer(stack.blocks[index])) return;
   pushHistory();
   stack.blocks[index + delta] = stack.blocks[index];
   stack.blocks[index] = target;
@@ -109,7 +115,7 @@ function addLooseBlock(block) {
     x: state.stacks[i].x, y: state.stacks[i].y, w: el.offsetWidth, h: el.offsetHeight
   })).sort((a, b) => a.y - b.y);
   for (const box of occupied) {
-    if (box.x < x + 445 && box.x + box.w > x - 20 && box.y < y + 155 && box.y + box.h > y - 48) {
+    if (box.x < x + 445 && box.x + box.w > x - 20 && box.y < y + (block.type === 'control' ? 280 : 155) && box.y + box.h > y - 48) {
       y = box.y + box.h + 48;
     }
   }
@@ -121,17 +127,23 @@ function addLooseBlock(block) {
 // Targets are measured from live pieces so wrapped parameters don't change the snap distance.
 function snapTargets(source, moving) {
   const targets = [];
+  const wraps = moving.some(block => block.type === 'control');
   $$('#networkColumn > .stack').forEach((element, i) => {
     const stack = state.stacks[i];
     const length = stack === source?.stack ? source.index : stack.blocks.length;
     if (!length) return;
-    if (stack.blocks[0].type !== 'train') {
-      targets.push({ stack, index: 0, x: stack.x, y: stack.y, element: element.firstElementChild });
+    const first = stack.blocks[0];
+    if (isLayer(first) || (first.type === 'control' && moving.length === 1 && moving[0].type === 'train')) {
+      targets.push({ stack, index: 0, x: stack.x - (wraps ? CONTROL_INDENT : 0), y: stack.y, element: element.firstElementChild });
     }
     if (moving[0].type === 'train') return;
     for (let index = 1; index <= length; index++) {
       const piece = element.children[index - 1];
-      targets.push({ stack, index, x: stack.x, y: stack.y + piece.offsetTop + piece.offsetHeight - JOIN, element: piece });
+      const previous = stack.blocks[index - 1];
+      if (index < length && stack.blocks[index].type === 'control') continue;
+      if (wraps && previous.type !== 'train') continue;
+      const inset = previous.type === 'control' ? CONTROL_INDENT : piece.offsetLeft;
+      targets.push({ stack, index, x: stack.x + inset, y: stack.y + piece.offsetTop + piece.offsetHeight - JOIN, element: piece });
     }
   });
   return targets;
@@ -155,7 +167,7 @@ function dropStack({ source, moving, snap, point }) {
   pushHistory();
   if (source) source.stack.blocks.splice(source.index);
   if (snap) {
-    if (snap.index === 0) snap.stack.y = snap.y;
+    if (snap.index === 0) Object.assign(snap.stack, {x: snap.x, y: snap.y});
     snap.stack.blocks.splice(snap.index, 0, ...moving);
   } else {
     state.stacks.push({ ...point, blocks: moving });
@@ -196,9 +208,11 @@ function bindCanvasDrag() {
     ghost.inert = true;
     document.body.append(ghost);
     paintPieces(ghost, moving.map(modelBlockHTML).join(''));
+    const tail = ghost.lastElementChild;
+    drag.joinHeight = tail.offsetTop + tail.offsetHeight;
     if (palette) {
       drag.dx *= ghost.offsetWidth / piece.offsetWidth;
-      drag.dy *= ghost.offsetHeight / piece.offsetHeight;
+      drag.dy *= ghost.firstElementChild.offsetHeight / piece.offsetHeight;
       $('#blockLibrary').classList.remove('open');
     } else {
       const label = `Drop to delete ${moving.length} ${moving.length === 1 ? 'block' : 'blocks'}`;
@@ -225,7 +239,7 @@ function bindCanvasDrag() {
     drag.inside = !drag.deleting && clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom;
     drag.point = { x: Math.round(clientX - dx - rect.left + view.x), y: Math.round(clientY - dy - rect.top + view.y) };
     drag.snap?.element.classList.remove('snap-target');
-    drag.snap = drag.inside ? nearestSnap(drag.targets, drag.point, ghost.offsetHeight) : null;
+    drag.snap = drag.inside ? nearestSnap(drag.targets, drag.point, drag.joinHeight) : null;
     drag.snap?.element.classList.add('snap-target');
     ghost.classList.toggle('snapped', !!drag.snap);
     const pos = drag.snap || drag.point;

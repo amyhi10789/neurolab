@@ -1,6 +1,7 @@
 /* NeuroLab prototype — dependency-free so it can run from any static server. */
 
 const icons = {
+  control: '<svg viewBox="0 0 24 24"><path d="M20 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3H8V8Z"/></svg>',
   events: '<svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>',
   numerical: '<svg viewBox="0 0 24 24"><path d="M5 18V9M12 18V5M19 18v-7"/><path d="M3 18h18"/></svg>',
   regression: '<svg viewBox="0 0 24 24"><path d="M4 18 9 13l4 2 7-9"/><path d="M4 5v13h16"/></svg>',
@@ -13,15 +14,17 @@ const icons = {
 };
 
 const categoryMeta = {
+  control: { label: 'Control', color: '#ffcf9d', icon: icons.control },
   events: { label: 'Events', color: '#ffe887', icon: icons.events },
   basic: { label: 'Basic layers', color: '#ffbccc', icon: icons.basic },
-  convolution: { label: 'Convolution', color: '#ffc6a3', icon: icons.convolution },
+  convolution: { label: 'Convolution', color: '#ffaca5', icon: icons.convolution },
   activation: { label: 'Activations', color: '#dac3ff', icon: icons.activation },
   pooling: { label: 'Pooling', color: '#bcdcff', icon: icons.pooling },
   normalization: { label: 'Norm + dropout', color: '#aee8d9', icon: icons.normalization }
 };
 
 const blockCatalog = {
+  control: { name: 'Train model with', category: 'control', signature: 'Train model with dataset, epochs, learning rate, optimizer', summary: 'Wrap your layers in this block.', help: 'Snap this block under a Train event and drag layers into the opening. The dataset chooses the examples. Each epoch is one pass through them. Learning rate sets the step size. The optimizer decides how to update weights. Try Adam at 0.001 first. This demo uses small example models and sample data.' },
   train: { name: 'when Train clicked', signature: 'when Train clicked', category: 'events', summary: 'Starts simulated training.', help: 'Drag a layer close to the bottom tab until it lights up, then release to connect it. You can experiment with multiple events. To simulate training, connect your layers in one stack with a single Train event.' },
   linear: { name: 'nn.Linear', signature: 'nn.Linear(in, out)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces.', params: [{ key: 'in_features', label: 'in', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out', value: 16, type: 'number', min: 1 }] },
   identity: { name: 'nn.Identity', signature: 'nn.Identity()', category: 'basic', summary: 'Passes data through without changing it.', help: 'An Identity layer returns its input unchanged. It is useful as a placeholder while you experiment with different model shapes.', params: [] },
@@ -72,15 +75,9 @@ const tasks = {
   }
 };
 
-const genericHelp = {
-  dataset: { title: 'What is a dataset?', body: 'A dataset is the collection of examples the model learns from. NeuroLab prepares its columns or images, then splits it into training and testing groups.' },
-  learningRate: { title: 'Learning rate', body: 'This controls the size of each learning step. Too large can overshoot a good solution; too small can make learning slow. <code>0.001</code> is a good Adam default.' },
-  epochs: { title: 'Epochs', body: 'One epoch is one complete pass through the training examples. More epochs give the model more chances to learn, but too many can lead to memorization.' },
-  optimizer: { title: 'Optimizer', body: 'The optimizer is the rule used to update learned weights. Adam is a strong general default; SGD is simpler and often needs more tuning.' }
-};
 
 const state = {
-  task: 'classification', stacks: [], history: [], training: false, hasResults: false, hasDraft: false,
+  task: 'classification', stacks: [], history: [], training: false, hasResults: false, projectId: null,
   chart: { loss: [], metric: [] }, trainingTimer: null
 };
 
@@ -102,24 +99,39 @@ function renderTaskOptions() {
 }
 
 function showChooser() {
-  if ($('#datasetSelect').value) state.view = canvasView();
+  if (!$('.app-shell').inert) saveProject();
   toggleLab(false);
   $('#blockLibrary').classList.remove('open');
   $('#helpPopover').classList.remove('active');
   $('.app-shell').inert = true;
   $('#taskModal').classList.add('active');
-  $('#resumeProject').hidden = !state.hasDraft;
-  $('#resumeProject').textContent = `Continue ${$('#projectTitle').value || 'project'} · ${tasks[state.task].name} →`;
+  updateResumeProject();
 }
 
-function selectTask(taskKey, newProject = true) {
+function updateResumeProject() {
+  const recent = recentProjects()[0];
+  $('#resumeProject').hidden = !recent;
+  if (recent) {
+    $('#resumeProject').dataset.projectId = recent.id;
+    $('#resumeProject').textContent = `Continue ${recent.title} · ${tasks[recent.task].name} →`;
+  }
+}
+
+function selectTask(taskKey, saved = null) {
   const task = tasks[taskKey];
   state.task = taskKey;
   state.history = [];
-  if (newProject) {
-    state.stacks = [];
-    state.view = {x: 0, y: 0};
-  }
+  state.projectId = saved?.id ?? uid();
+  state.stacks = structuredClone(saved?.stacks ?? []);
+  state.view = saved?.view ?? {x: 0, y: 0};
+  $('#projectTitle').value = saved?.title ?? nextProjectName(taskKey);
+  state.defaults = {
+    dataset: saved?.dataset || task.datasets[0].id,
+    learning_rate: saved?.training?.learning_rate ?? .001,
+    epochs: saved?.training?.epochs ?? 20,
+    optimizer: saved?.training?.optimizer || 'Adam'
+  };
+  $('#chartMetric').value = 'loss';
   $('#taskModal').classList.remove('active');
   $('.app-shell').inert = false;
   $('#taskName').textContent = task.name;
@@ -130,13 +142,12 @@ function selectTask(taskKey, newProject = true) {
   resetResults();
   renderCategories();
   renderLibrary();
-  renderDatasets(newProject ? null : state.dataset);
   renderWorkspace(state.view);
   $('.panel-scroll').scrollTop = 0;
   saveProject();
 }
 
-const categories = () => ['events', ...tasks[state.task].categories];
+const categories = () => ['events', 'control', ...tasks[state.task].categories];
 const playIcon = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2l7 4-7 4Z"/></svg>';
 
 function renderCategories() {
@@ -166,7 +177,7 @@ function renderLibrary() {
     if (!blocks.length) return '';
     return `<section id="group-${category}" style="--piece:${meta.color}">
       <h3>${meta.label}</h3>
-      ${blocks.map(([key, block]) => `
+      ${blocks.map(([key, block]) => key === 'control' ? controlHTML(state.defaults) : `
         <div class="palette-block piece" data-block-type="${key}">
           ${outlineSVG(category === 'events' ? 'hat' : 'layer')}
           <button type="button" class="add-block" data-add-block="${key}" aria-label="Add ${block.name}">
@@ -180,20 +191,10 @@ function renderLibrary() {
   $('#blockList').scrollTop = 0;
 }
 
-function renderDatasets(savedId) {
-  const task = tasks[state.task];
-  $('#datasetSelect').innerHTML = task.datasets.map(dataset => `<option value="${dataset.id}">${dataset.name}</option>`).join('');
-  if (savedId) $('#datasetSelect').value = savedId;
-  updateDatasetDetails(false);
-}
-
-function updateDatasetDetails(sync = true) {
-  const task = tasks[state.task];
-  const dataset = task.datasets.find(item => item.id === $('#datasetSelect').value) || task.datasets[0];
-  state.dataset = dataset.id;
-  $('#datasetDescription').textContent = dataset.description;
-  if (!sync) return;
-  const layers = modelLayers();
+function updateDatasetDetails(control) {
+  const dataset = selectedDataset(control);
+  const {stack} = locateBlock(control.id);
+  const layers = stack.blocks.filter(isLayer);
   const first = layers[0], last = layers.at(-1);
   if (first?.type === 'linear') first.in_features = dataset.inputs;
   if (first?.type === 'conv2d') first.in_channels = dataset.inputs;
@@ -203,22 +204,20 @@ function updateDatasetDetails(sync = true) {
       last.in_features = dataset.id === 'mnist' ? 2704 : 3600;
     }
   }
-  resetResults();
-  renderWorkspace();
-  saveProject();
 }
 
 function modelBlockHTML(block, index, blocks) {
   const event = block.type === 'train';
   const menu = `<div class="layer-menu" hidden>
-      ${event ? '' : `<button type="button" data-move="-1" ${index && blocks[index - 1].type !== 'train' ? '' : 'disabled'}>Move up</button>
+      ${!isLayer(block) ? '' : `<button type="button" data-move="-1" ${index && isLayer(blocks[index - 1]) ? '' : 'disabled'}>Move up</button>
       <button type="button" data-move="1" ${index === blocks.length - 1 ? 'disabled' : ''}>Move down</button>`}
       <button type="button" data-duplicate="${block.id}">Duplicate</button>
       <button type="button" data-remove="${block.id}">Delete</button>
     </div>`;
+  if (block.type === 'control') return controlHTML(block, menu);
   if (event) return `<div class="piece event-block" tabindex="0" data-block-id="${block.id}" style="--piece:${categoryMeta.events.color}">
     ${outlineSVG('hat')}
-    when <button type="button" class="train-chip" ${blocks.length > 1 ? '' : 'disabled'}>${playIcon} Train</button> clicked
+    when <button type="button" class="train-chip" disabled>${playIcon} Train</button> clicked
     <button class="help" type="button" data-block-help="train" aria-label="Explain the Train event">?</button>
     ${menu}
   </div>`;
@@ -247,18 +246,18 @@ function toggleLab(open) {
 }
 
 function modelJSON() {
-  const dataset = tasks[state.task].datasets.find(item => item.id === $('#datasetSelect').value) || tasks[state.task].datasets[0];
+  const {dataset, learning_rate, epochs, optimizer} = trainingSettings();
   return {
     project: $('#projectTitle').value,
     task: state.task,
-    dataset: dataset.id,
+    dataset,
     model: modelLayers().map(block => {
       const catalog = blockCatalog[block.type];
       const params = {};
       catalog.params.forEach(param => { params[param.key] = block[param.key] ?? param.value; });
       return { type: catalog.name.replace('nn.', ''), params };
     }),
-    training: { learning_rate: Number($('#learningRate').value), epochs: Number($('#epochs').value), optimizer: $('#optimizer').value }
+    training: {learning_rate, epochs, optimizer}
   };
 }
 
@@ -287,6 +286,10 @@ function resetResults() {
   state.trainingTimer = null;
   state.training = false;
   state.hasResults = false;
+  state.demo = null;
+  $('#testInputs').hidden = true;
+  $('#testFields').replaceChildren();
+  showSetupHint();
   state.chart = { loss: [], metric: [] };
   $('#chartPlaceholder').style.display = 'flex';
   $('#resultsChart').style.display = 'none';
@@ -294,125 +297,39 @@ function resetResults() {
   $('#lossMetric').textContent = '—';
   $('#timeMetric').textContent = '—';
   $('#testButton').disabled = true;
-  $('#trainButton').disabled = !state.stacks.length;
+  updateTrainButtons();
   $('#trainButton span').textContent = 'Train model';
   $('#runStatus').className = 'status-chip ready';
   $('#runStatus').innerHTML = '<span></span> Ready';
 }
 
-function trainModel() {
-  if (state.training || !state.stacks.length) return;
-  if (state.stacks.filter(s => s.blocks[0].type === 'train').length > 1) {
-    return showToast('Multiple Train events found. Keep one event to run this model.');
-  }
-  if (state.stacks.length > 1) return showToast('Join the loose blocks into one stack before training.');
-  if (!modelLayers().length) return showToast('Snap a layer under the Train event first.');
-  state.training = true;
-  state.hasResults = false;
-  const epochs = Math.max(1, Math.min(500, Number($('#epochs').value) || 20));
-  const points = Math.min(30, epochs);
-  state.chart.loss = Array.from({ length: points }, (_, index) => Math.max(.035, 1.35 * Math.exp(-index / (points / 4.2)) + (Math.random() - .5) * .06));
-  const regression = state.task === 'regression';
-  state.chart.metric = Array.from({ length: points }, (_, index) => {
-    const ceiling = regression ? .88 : .96;
-    const floor = regression ? .05 : .42;
-    return Math.min(ceiling, floor + (ceiling - floor) * (1 - Math.exp(-index / (points / 4))) + (Math.random() - .5) * .025);
-  });
-  $('#trainButton').disabled = true;
-  $('#trainButton span').textContent = 'Training…';
-  $('#runStatus').className = 'status-chip training';
-  $('#runStatus').innerHTML = '<span></span> Training';
-  $('#chartPlaceholder').style.display = 'none';
-  $('#resultsChart').style.display = 'block';
-  $('.results-section').scrollIntoView({block: 'nearest'});
-  let visible = 2;
-  const started = performance.now();
-  state.trainingTimer = setInterval(() => {
-    drawChart($('#chartMetric').value, visible);
-    const metric = state.chart.metric[Math.min(visible - 1, points - 1)];
-    const loss = state.chart.loss[Math.min(visible - 1, points - 1)];
-    $('#primaryMetric').textContent = regression ? metric.toFixed(2) : `${Math.round(metric * 100)}%`;
-    $('#lossMetric').textContent = loss.toFixed(3);
-    visible += 2;
-    if (visible > points + 1) {
-      clearInterval(state.trainingTimer);
-      state.trainingTimer = null;
-      state.training = false;
-      state.hasResults = true;
-      const elapsed = ((performance.now() - started) / 1000 + .7).toFixed(1);
-      $('#timeMetric').textContent = `${elapsed}s`;
-      $('#trainButton').disabled = false;
-      $('#trainButton span').textContent = 'Train again';
-      $('#testButton').disabled = false;
-      $('#runStatus').className = 'status-chip done';
-      $('#runStatus').innerHTML = '<span></span> Trained';
-      drawChart($('#chartMetric').value);
-      showToast('Training complete — nice work!');
-    }
-  }, 120);
-}
 
 function drawChart(metricName, limit) {
   const data = state.chart[metricName].slice(0, limit || state.chart[metricName].length);
   if (!data.length) return;
   const svg = $('#resultsChart');
   const width = 360, height = 175, padX = 34, padY = 19;
-  const max = metricName === 'metric' ? 1 : Math.max(...state.chart.loss) * 1.05;
-  const min = metricName === 'metric' ? 0 : 0;
-  const x = index => padX + index * ((width - padX - 13) / Math.max(1, state.chart[metricName].length - 1));
+  const max = metricName === 'metric' ? 1 : Math.max(.001, ...state.chart.loss) * 1.05;
+  const min = metricName === 'metric' ? Math.min(0, ...data) : 0;
+  const x = index => padX + index * ((width - padX - 13) / Math.max(1, trainingSettings().epochs - 1));
   const y = value => height - padY - ((value - min) / Math.max(.001, max - min)) * (height - padY * 2);
   const points = data.map((value, index) => `${x(index)},${y(value)}`).join(' ');
   const area = `${padX},${height - padY} ${points} ${x(data.length - 1)},${height - padY}`;
   const guideValues = [0, .5, 1];
   svg.innerHTML = `
     <defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c6fff" stop-opacity=".28"/><stop offset="1" stop-color="#4c6fff" stop-opacity="0"/></linearGradient></defs>
-    ${guideValues.map(value => { const gy = padY + value * (height - padY * 2); return `<line x1="${padX}" y1="${gy}" x2="${width - 12}" y2="${gy}" stroke="#e8ebf2" stroke-width="1"/><text x="5" y="${gy + 3}" fill="#8d96aa" font-size="8" stroke="none">${metricName === 'metric' ? Math.round((1 - value) * 100) + '%' : (max * (1 - value)).toFixed(1)}</text>`; }).join('')}
+    ${guideValues.map(value => {
+      const gy = padY + value * (height - padY * 2);
+      const tick = max - value * (max - min);
+      const label = metricName === 'metric' && state.task !== 'regression' ? Math.round(tick * 100) + '%' : tick.toFixed(2);
+      return `<line x1="${padX}" y1="${gy}" x2="${width - 12}" y2="${gy}" stroke="#e8ebf2" stroke-width="1"/><text x="5" y="${gy + 3}" fill="#8d96aa" font-size="8" stroke="none">${label}</text>`;
+    }).join('')}
     <polygon points="${area}" fill="url(#chartFill)" stroke="none"/>
     <polyline points="${points}" fill="none" stroke="#4c6fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="${x(data.length - 1)}" cy="${y(data[data.length - 1])}" r="4" fill="#fff" stroke="#4c6fff" stroke-width="2.5"/>
-    <text x="${padX}" y="169" fill="#8d96aa" font-size="8" stroke="none">epoch 1</text><text x="310" y="169" fill="#8d96aa" font-size="8" stroke="none">${$('#epochs').value}</text>`;
+    <text x="${padX}" y="169" fill="#8d96aa" font-size="8" stroke="none">epoch 1</text><text x="310" y="169" fill="#8d96aa" font-size="8" stroke="none">${trainingSettings().epochs}</text>`;
 }
 
-function testModel() {
-  if (!state.hasResults) return;
-  const value = state.chart.metric.at(-1);
-  showToast(state.task === 'regression' ? `Test R²: ${Math.max(0, value - .03).toFixed(2)}` : `Test accuracy: ${Math.round((value - .015) * 100)}%`);
-}
-
-function saveProject() {
-  if (!$('#datasetSelect').value) return;
-  const project = { ...modelJSON(), stacks: state.stacks, view: canvasView(), title: $('#projectTitle').value };
-  state.hasDraft = true;
-  try {
-    localStorage.setItem('neurolab-project', JSON.stringify(project));
-  } catch {
-    $('#savedState').textContent = 'Session only';
-    return;
-  }
-  $('#savedState').innerHTML = '<span></span> Saved locally';
-}
-
-function loadProject() {
-  try {
-    const saved = JSON.parse(localStorage.getItem('neurolab-project'));
-    if (!saved || !tasks[saved.task]) return false;
-    state.task = saved.task;
-    state.view = saved.view || {x: 0, y: 0};
-    if (Array.isArray(saved.stacks)) state.stacks = saved.stacks;
-    else if (Array.isArray(saved.blocks)) {
-      // Restore the original single-stack project format.
-      if (saved.trainEvent !== false) saved.blocks.unshift(createBlock('train'));
-      state.stacks = saved.blocks.length ? [{x: 36, y: 60, blocks: saved.blocks}] : [];
-    } else return false;
-    $('#projectTitle').value = saved.title || saved.project || 'Untitled network';
-    $('#learningRate').value = saved.training?.learning_rate ?? .001;
-    $('#epochs').value = saved.training?.epochs ?? 20;
-    $('#optimizer').value = saved.training?.optimizer || 'Adam';
-    state.dataset = saved.dataset;
-    state.hasDraft = true;
-    return true;
-  } catch { return false; }
-}
 
 function closeBlockMenu() {
   const menu = $('.layer-menu:not([hidden])');
@@ -430,9 +347,9 @@ function openBlockMenu(block) {
 function bindEvents() {
   $('#taskOptions').addEventListener('click', event => {
     const button = event.target.closest('[data-task]');
-    if (button) selectTask(button.dataset.task, true);
+    if (button) selectTask(button.dataset.task);
   });
-  $('#resumeProject').addEventListener('click', () => selectTask(state.task, false));
+  bindProjectEvents();
   $('.app-shell .brand').addEventListener('click', event => { event.preventDefault(); showChooser(); });
   $('#categoryRail').addEventListener('click', event => {
     const button = event.target.closest('[data-category]');
@@ -447,7 +364,8 @@ function bindEvents() {
   });
   $('#blockSearch').addEventListener('input', renderLibrary);
   $('#blockList').addEventListener('click', event => {
-    const button = event.target.closest('[data-add-block]');
+    const button = event.target.closest('[data-add-block]') ||
+      (!event.target.closest('input, select, label, .help') && event.target.closest('.control-block')?.querySelector('[data-add-block]'));
     const helpButton = event.target.closest('[data-palette-help]');
     if (button) {
       $('#blockLibrary').classList.remove('open');
@@ -505,7 +423,7 @@ function bindEvents() {
     block[input.dataset.param] = input.type === 'number' ? Number(input.value) : input.value;
     saveProject();
   });
-  $('#datasetSelect').addEventListener('change', () => updateDatasetDetails());
+  bindTraining();
   $('#taskSwitcher').addEventListener('click', showChooser);
   $('#newProjectButton').addEventListener('click', showChooser);
   $('#labToggle').addEventListener('click', () => toggleLab(!$('#trainingLab').classList.contains('open')));
@@ -525,20 +443,11 @@ function bindEvents() {
     saveProject();
     showToast('Workspace cleared');
   });
-  $('#hyperparameterToggle').addEventListener('click', event => {
-    const expanded = event.currentTarget.getAttribute('aria-expanded') === 'true';
-    event.currentTarget.setAttribute('aria-expanded', String(!expanded));
-    $('#hyperparameterPanel').classList.toggle('collapsed', expanded);
-  });
   $('#trainButton').addEventListener('click', trainModel);
   $('#testButton').addEventListener('click', testModel);
   $('#chartMetric').addEventListener('change', event => { if (state.hasResults || state.training) drawChart(event.target.value); });
   document.addEventListener('click', event => {
-    const button = event.target.closest('[data-help]');
-    if (button) {
-      const help = genericHelp[button.dataset.help];
-      showHelp(button, help.title, help.body);
-    } else if (!event.target.closest('.help-popover, .help')) {
+    if (!event.target.closest('.help-popover, .help')) {
       $('#helpPopover').classList.remove('active');
     }
   });
@@ -547,8 +456,6 @@ function bindEvents() {
   function closeBlockMenuIfOutside(event) {
     if (!event.target.closest('.layer-menu')) closeBlockMenu();
   }
-  $('#projectTitle').addEventListener('input', () => { $('#savedState').textContent = 'Saving…'; clearTimeout(saveProject.timer); saveProject.timer = setTimeout(saveProject, 500); });
-  ['learningRate', 'epochs', 'optimizer'].forEach(id => $(`#${id}`).addEventListener('change', saveProject));
   $('#mobileLibraryButton').addEventListener('click', () => {
     toggleLab(false);
     $('#blockLibrary').classList.toggle('open');
@@ -556,7 +463,7 @@ function bindEvents() {
   $('#closeLibraryButton').addEventListener('click', () => $('#blockLibrary').classList.remove('open'));
   $('#tourButton').addEventListener('click', () => showToast('Drag the dots to pan. Match tabs to snap blocks. Right-click a block for options.'));
   document.addEventListener('keydown', event => {
-    if (dialog.open) return;
+    if (dialog.open || $('#projectsPage').open) return;
     if (event.key === 'Escape') {
       toggleLab(false);
       $('.layer-menu:not([hidden])')?.parentElement.focus();
@@ -571,7 +478,7 @@ function bindEvents() {
 function init() {
   renderTaskOptions();
   bindEvents();
-  loadProject();
+  loadProjects();
   showChooser();
 }
 

@@ -20,13 +20,44 @@ function outlineSVG(kind = 'layer') {
   return `<svg aria-hidden="true" class="outline" data-kind="${kind}"><path/></svg>`;
 }
 
+// The C-shaped block surrounds all following layers in its stack.
+const CONTROL_INDENT = 22;
+const CONTROL_FOOT = 30;
+function drawControl(control) {
+  const palette = control.classList.contains('palette-block');
+  const w = control.offsetWidth - 1, h = control.offsetHeight - 1;
+  const bottom = palette ? h + 59 : control.parentElement.offsetHeight - control.offsetTop - 1;
+  const floor = bottom - (palette ? 22 : CONTROL_FOOT);
+  const left = CONTROL_INDENT;
+  const socket = 'c7 0 4 9 12 9 h17 c8 0 5 -9 12 -9';
+  const tab = 'c-7 0 -4 9 -12 9 h-17 c-8 0 -5 -9 -12 -9';
+  control.querySelector('.outline path').setAttribute('d', `
+    M1 12 Q1 1 12 1 H24 ${socket} H${w-11} Q${w} 1 ${w} 12
+    V${h-10} Q${w} ${h} ${w-10} ${h} H${left+65} ${tab}
+    H${left+10} Q${left} ${h} ${left} ${h+10} V${floor-10}
+    Q${left} ${floor} ${left+10} ${floor} H${left+24} ${socket}
+    H${w-10} Q${w} ${floor} ${w} ${floor+10}
+    V${bottom-10} Q${w} ${bottom} ${w-10} ${bottom}
+    H65 ${tab} H12 Q1 ${bottom} 1 ${bottom-11} Z`);
+}
+
 const outlineObserver = new ResizeObserver(entries => {
+  const controls = new Set();
   for (const {target, contentRect} of entries) {
     const outline = target.querySelector(':scope > .outline');
     if (!outline || !contentRect.width) continue;
+    if (outline.dataset.kind === 'control') {
+      controls.add(target);
+      continue;
+    }
+    if (target.parentElement.matches('.stack')) {
+      const control = target.parentElement.querySelector('.control-block');
+      if (control) controls.add(control);
+    }
     outline.firstElementChild.setAttribute('d',
       pieceOutline(target.offsetWidth, target.offsetHeight, outline.dataset.kind));
   }
+  controls.forEach(drawControl);
 });
 
 function paintPieces(root, html) {

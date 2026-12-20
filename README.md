@@ -12,6 +12,12 @@ python -m http.server 4173
 
 Then open `http://localhost:4173`.
 
+## Finding your projects
+
+Choose a task to create a new project. Use the person icon in the upper right of the start screen or editor to open **My projects**. Each card has **Rename** and **Delete** actions. Deletion requires confirmation and is permanent. You can also rename a project in the editor header.
+
+Projects are saved in this browser for the address you used to open NeuroLab. Use the same browser profile, hostname and port to see them again. Clearing site data removes these saves.
+
 ## Prototype features
 
 - Numerical classification, numerical regression, and image classification project flows
@@ -22,4 +28,8 @@ Then open `http://localhost:4173`.
 - Live JSON model definition and local project persistence
 - Responsive layout and simulated training/testing feedback
 
-The training visualization is currently a front-end simulation. The generated JSON is structured to be sent to a future PyTorch backend.
+## Trying a model
+
+Start with **when Train clicked** from Events. Snap **Train model with** from Control beneath it. Choose the dataset, epochs, learning rate and optimizer on the orange block. Snap your layers inside it. Training requires a single connected stack with the Train event at the top and at least one layer. Click **Train model**, then edit the test inputs or choose **Next example** and click **Test**. The avatar reports the prediction.
+
+The browser demo fits a small linear regression or softmax classifier to illustrative examples. Image examples use rendered digits and icons. The graph shows training metrics for these examples. The demo does not load the original datasets or execute the PyTorch layers. Those layers are saved in the model JSON for a future backend.

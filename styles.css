@@ -68,13 +68,58 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .arrow { margin-top: auto; background: var(--paper); border: 2px solid; border-radius: 50%; width: 36px; height: 36px; padding: 6px; stroke-width: 2.6 }
 #resumeProject { margin: 20px auto 0; font-size: 15px; max-width: 100%; overflow-wrap: anywhere; background: var(--paper); color: var(--violet) }
 
+/* Project library */
+.profile-button {
+  display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+  background: var(--mist); color: var(--violet); flex: none;
+}
+.profile-button:hover { background: #e7dcff }
+.profile-button svg { width: 21px; height: 21px }
+#taskModal .profile-button { position: absolute; top: 16px; right: 22px }
+#projectsPage {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; overflow: auto; color: var(--ink); background: var(--dots), var(--paper);
+}
+.projects-content { max-width: 1060px; margin: auto; padding: 28px 30px 70px }
+.projects-header { display: flex; justify-content: space-between; align-items: center }
+.projects-header .ghost-button { background: white; border: 1px solid var(--line); font-size: 14px; padding-inline: 14px }
+#projectsNew { background: var(--violet); color: white }
+#projectsNew:hover { background: #5c408d }
+#projectsTitle { font-size: clamp(32px,4vw,44px); font-weight: 1000; margin: 36px 0 0; letter-spacing: -1.3px }
+.projects-note, #noProjects p { color: var(--muted); font-size: 15px }
+#projectGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(285px, 100%),1fr)); gap: 22px; margin-top: 28px }
+.project-card {
+  position: relative; display: flex; flex-direction: column; text-align: left; border-radius: 22px;
+  background: white; border: 2px solid var(--ink); box-shadow: 0 3px var(--ink);
+  transition: transform .16s ease;
+}
+.project-card:hover { transform: translateY(-4px) }
+.project-open { position: relative; display: flex; flex: 1; flex-direction: column; width: 100%; border-radius: 20px 20px 0 0; text-align: left }
+.project-actions { display: flex; align-items: center; margin-inline: 16px; padding: 8px 0; border-top: 1px solid var(--line); gap: 8px }
+.project-actions button {
+  display: inline-flex; align-items: center; justify-content: center; flex: 1; gap: 6px; font-size: 13px;
+  color: var(--violet); padding: 8px; border-radius: 10px;
+}
+.project-actions svg { width: 16px; height: 16px }
+.project-actions button:hover { background: var(--mist) }
+.project-actions [data-delete] { color: #ae3752 }
+.project-actions [data-delete]:hover { background: #fff0f4 }
+.project-art { display: grid; place-items: center; width: 100%; border-radius: 20px 20px 0 0; padding: 12px }
+.project-art .task-art { margin: 0; width: 124px; height: 88px }
+.project-details { display: flex; flex-direction: column; flex: 1; padding: 17px 20px; font-weight: 650; color: var(--muted); width: 100% }
+.project-details strong { color: var(--ink); font-weight: 950; font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; margin-bottom: 7px }
+.project-details small { font-size: 12px; margin-top: auto; padding: 20px 34px 2px 0 }
+.project-card .arrow { position: absolute; right: 15px; bottom: 14px; width: 30px; height: 30px; padding: 5px }
+#noProjects { text-align: center; padding: 54px 10px }
+#noProjects h2 { margin: 12px 0 4px }
+
 /* Builder */
 .app-shell { display: flex; flex-direction: column }
 .topbar, .project-menu, .topbar-actions, .workspace-toolbar, .task-pill-wrap,
-.task-switcher, .toolbar-actions, .panel-heading, .section-title-row, .section-toggle, .library-head {
+.task-switcher, .toolbar-actions, .panel-heading, .section-title-row, .library-head {
   display: flex; align-items: center; gap: 8px
 }
-.topbar, .workspace-toolbar, .panel-heading, .section-title-row, .section-toggle, .library-head { justify-content: space-between }
+.topbar, .workspace-toolbar, .panel-heading, .section-title-row, .library-head { justify-content: space-between }
 .topbar { flex: 0 0 68px; z-index: 10; background: white; border-bottom: 1px solid var(--line); padding: 0 22px; gap: 30px }
 .project-menu { flex: 1; gap: 20px }
 #newProjectButton, .lab-toggle { background: var(--mist); color: var(--violet); padding-inline: 14px }
@@ -112,11 +157,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .palette-block:hover { transform: translateX(3px) }
 .add-block { text-align: left; font-size: 14px; font-weight: 850; padding: 14px 0 9px 13px; cursor: grab; overflow-wrap: anywhere }
 .add-block i { display: inline-block; vertical-align: middle; width: 23px; height: 20px; background: #ffffffbd; border: 1px solid #55415866; border-radius: 5px }
-.help,.mini-help {
+.help {
   display: inline-grid; place-items: center; flex: none; font-weight: 950; width: 23px; height: 23px;
   border-radius: 50%; background: #ffffffad; color: #574964; font-size: 14px;
 }
-.help:hover, .mini-help:hover { color: white; background: #655179 }
+.help:hover { color: white; background: #655179 }
 .workspace { background: var(--dots), #fcfbf9 }
 .workspace-toolbar { padding: 14px 18px; background: #fcfbf9ef; border-bottom: 1px solid var(--line) }
 .task-pill-wrap { gap: 7px; min-width: 0 }
@@ -173,7 +218,61 @@ button.train-chip:hover:not(:disabled) { background: white }
 #mobileLibraryButton.delete-hover { background: #b43654; color: white }
 .snap-target > .outline, .snapped .outline { stroke: var(--violet); stroke-width: 3; filter: drop-shadow(0 0 4px #9871de88) }
 
-/* Training controls */
+/* The bottom arm follows the last layer, with space for an empty pocket. */
+.stack:has(.control-block)::after { content: ""; height: 28px }
+.stack .control-block:last-child { margin-bottom: 56px }
+.control-block ~ .model-block { margin-left: 22px; max-width: calc(100% - 22px) }
+.piece.control-block { display: grid; grid-template-columns: 100%; width: 355px; gap: 9px; padding: 16px 15px 12px }
+.control-block .outline path { pointer-events: visiblePainted }
+.drag-ghost .control-block .outline path { pointer-events: none }
+.control-title { display: flex; gap: 7px; align-items: center; justify-content: space-between }
+.control-title strong { font-weight: 950 }
+.control-title .add-block { padding: 0; flex: 1 }
+.control-fields { display: grid; grid-template-columns: .72fr 1fr 1.15fr; gap: 7px }
+.control-fields label, #testFields label { display: grid; min-width: 0; gap: 3px; font-size: 12px }
+.control-block :is(input,select), #testFields :is(input,select) {
+  width: 100%; padding: 5px 6px; border-radius: 8px; font-weight: 800; background: #fffdf6e0;
+  border: 1.5px solid #73432666; font-size: 14px;
+}
+.control-block input { appearance: textfield }
+.control-block input::-webkit-inner-spin-button { appearance: none }
+.palette-block.control-block { width: 232px; padding: 14px 9px 9px; margin-bottom: 82px; gap: 6px }
+.palette-block .control-fields { gap: 4px; grid-template-columns: .65fr 1fr 1.14fr }
+.palette-block .control-fields label { font-size: 10px; letter-spacing: -.15px }
+.palette-block.control-block :is(input,select) { padding: 4px 2px; font-size: 11px; border-radius: 6px }
+.palette-block.control-block > select { font-size: 12px }
+
+/* Training lab */
+.coach { display: flex; align-items: center; gap: 12px; padding: 16px 0 20px; min-height: 145px }
+.mascot { width: 82px; height: 108px; stroke-width: 2.2 }
+.mascot .shadow { fill: #ece6f3; stroke: none; transform-origin: 39px 93px; animation: shade 2.9s ease-in-out infinite }
+.buddy { transform-origin: 37px 91px; animation: breathe 2.9s ease-in-out infinite }
+.buddy-head { transform-origin: 37px 43px; animation: tilt 5s ease-in-out infinite }
+.buddy-eyes { transform-origin: 37px 28px; animation: blink 4.3s infinite }
+.wave { transform-origin: 58px 51px; animation: wave 3.8s ease-in-out infinite }
+.thinking .buddy, .thinking .shadow { animation-duration: .85s }
+.thinking .wave { animation-duration: 1s }
+@keyframes breathe { 50% { transform: scaleY(.966) } }
+@keyframes tilt { 50% { transform: rotate(-5deg) } }
+@keyframes blink { 0%,44%,50%,100% { transform: scaleY(1) } 47% { transform: scaleY(.09) } }
+@keyframes shade { 50% { transform: scaleX(.72) } }
+@keyframes wave { 12%,36% { transform: rotate(-28deg) } 24%,48%,100% { transform: rotate(0deg) } }
+#speech {
+  position: relative; flex: 1; background: #f7f2ff; border: 1.7px solid #bba6df;
+  border-radius: 18px; padding: 15px 13px; font-size: 14px; font-weight: 800;
+}
+#speech::before {
+  content: ""; position: absolute; left: -8px; top: calc(50% - 7px); width: 12px; height: 12px;
+  background: inherit; border-left: inherit; border-bottom: inherit; transform: rotate(45deg);
+}
+#testInputs { border-block: 1px solid var(--line); padding: 14px 0 17px }
+#nextExample { font-size: 12px; color: var(--violet) }
+#testFields { display: grid; gap: 8px; grid-template-columns: 1fr 1fr }
+#testFields label { color: var(--muted); align-content: end }
+#testFields :is(input,select) { background: #fcfafd; color: var(--ink); border-color: #ded7e7 }
+#testFields label:only-child { grid-column: 1 / -1 }
+#sampleImage { font-size: 26px !important; text-align: center }
+.chart-placeholder > svg { width: 38px; height: 38px; stroke-width: 1.6; color: #a694c6 }
 .lab-panel { border-left: 1px solid var(--line) }
 .panel-scroll { overflow: auto; flex: 1; padding: 0 20px; scrollbar-width: thin; scrollbar-color: #e4dfe9 transparent }
 .panel-heading { padding: 17px 20px 4px }
@@ -183,21 +282,10 @@ button.train-chip:hover:not(:disabled) { background: white }
 .control-section { padding: 16px 0 }
 .control-section + .control-section { border-top: 1px solid var(--line) }
 .section-title-row { margin-bottom: 10px }
-.mini-help { border: 1px solid #d9d1e4; font-size: 12px; width: 19px; height: 19px }
-.dataset-info select,.hyperparameter-grid input,.hyperparameter-grid select,.chart-select {
-  width: 100%; padding: 8px 10px; background: #fcfbfd; border: 1px solid #e4dee9; border-radius: 10px; font-weight: 750;
-}
-.dataset-info p,.chart-placeholder p,.train-footer p { font-size: 12px; color: var(--muted); margin-top: 7px }
-.section-toggle { width: 100%; font-size: 15px; font-weight: 850 }
-.section-toggle[aria-expanded=false] svg { transform: rotate(-90deg) }
-.hyperparameter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px }
-.hyperparameter-grid.collapsed { display: none }
-.hyperparameter-grid label span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; margin-bottom: 5px }
-.full-width { grid-column: 1 / -1 }
-.chart-select { width: auto; background: var(--mist); color: var(--violet); font-size: 13px; border: 0; padding: 5px 9px }
+.chart-placeholder p,.train-footer p { font-size: 12px; color: var(--muted); margin-top: 7px }
+.chart-select { background: var(--mist); color: var(--violet); font-size: 13px; border: 0; border-radius: 10px; font-weight: 750; padding: 5px 9px }
 .chart-wrap { background: #faf8fc; border-radius: 15px; height: clamp(142px,18vh,190px) }
 .chart-placeholder { display: flex; align-items: center; height: 100%; justify-content: center; flex-direction: column; text-align: center }
-.chart-placeholder img { width: 52px; margin-bottom: 6px; transform: rotate(-10deg) }
 .chart-placeholder p { margin-top: 2px }
 .results-chart { width: 100%; height: 100%; display: none }
 .metric-grid { display: flex; justify-content: space-between; margin-top: 12px; gap: 6px }
@@ -213,13 +301,18 @@ button.train-chip:hover:not(:disabled) { background: white }
 .secondary-action:hover:not(:disabled) { background: var(--mist) }
 
 /* Overlays */
-#clearDialog { width: min(390px, 92vw); padding: 25px; color: var(--ink); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 16px 56px #37264124 }
-#clearDialog::backdrop { background: #382d4866 }
-#clearWarning { margin: 9px 0 23px; color: var(--muted); line-height: 1.55 }
+#clearDialog, #projectDialog { width: min(390px, 92vw); padding: 25px; color: var(--ink); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 16px 56px #37264124 }
+#clearDialog::backdrop, #projectDialog::backdrop { background: #382d4866 }
+#clearWarning, #deleteWarning, #renameLabel { margin: 9px 0 23px; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere }
+#renameLabel { display: block; font-size: 13px }
+#renameInput { display: block; margin-top: 6px; padding: 10px; border: 1px solid #d8cfe4; border-radius: 10px; color: var(--ink); width: 100%; font-size: 16px }
+#projectError { color: #b43654; margin-bottom: 12px }
+#confirmProjectAction { background: var(--violet); color: white }
+#confirmProjectAction:hover { background: #5c408d }
 .clear-actions { display: flex; gap: 12px; justify-content: flex-end }
 .clear-actions button { padding-inline: 16px; border-radius: 13px }
-#confirmClear { color: white; background: #b43654 }
-#confirmClear:hover { background: #982b45 }
+#confirmClear, #confirmProjectAction.danger { color: white; background: #b43654 }
+#confirmClear:hover, #confirmProjectAction.danger:hover { background: #982b45 }
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 80; color: white; background: var(--ink); padding: 10px 18px; border-radius: 14px }
 .toast.show { opacity: 1 }
 .help-popover { display: none; position: fixed; z-index: 90; width: min(295px,calc(100vw - 24px)); padding: 17px; border-radius: 16px; background: white; border: 1px solid var(--line); box-shadow: 0 7px 24px #3c285823; font-size: 14px; overflow-wrap: anywhere }
@@ -231,9 +324,11 @@ button.train-chip:hover:not(:disabled) { background: white }
   .panel-heading { padding-top: 12px }
   .control-section { padding: 11px 0 }
   .section-title-row { margin-bottom: 7px }
-  .hyperparameter-grid { margin-top: 8px; gap: 7px }
-  .hyperparameter-grid label span { margin-bottom: 3px }
-  .hyperparameter-grid input, .hyperparameter-grid select, .dataset-info select { padding-block: 6px }
+  .coach { min-height: 108px; padding: 9px 0 12px }
+  .mascot { height: 92px; width: 72px }
+  #speech { padding: 11px 12px }
+  #testInputs { padding: 9px 0 12px }
+  #testFields { gap: 6px }
   .train-footer { padding: 7px 19px 13px }
   .train-footer p { margin-bottom: 6px }
   .chart-wrap { height: 126px }
@@ -245,7 +340,7 @@ button.train-chip:hover:not(:disabled) { background: white }
   .library-panel { padding-top: 10px; border-right: none }
   .category-rail { display: flex; justify-content: space-evenly; padding: 10px 4px 0; flex-shrink: 0; border: none }
   .category-button { width: auto; padding: 3px 1px; font-size: 0; gap: 0 }
-  .category-dot { width: 34px; height: 34px }
+  .category-dot { width: 31px; height: 31px }
   .workspace-toolbar { padding-inline: 12px }
   .tool-button { font-size: 0; gap: 0 }
 }
@@ -277,16 +372,27 @@ button.train-chip:hover:not(:disabled) { background: white }
 }
 @media (max-width: 720px) {
   .builder-layout { grid-template-columns: minmax(0,1fr) }
-  .block-library { display: none; position: fixed; inset: 68px auto 0 0; width: min(290px,100%); z-index: 7; box-shadow: 10px 0 28px #37264110 }
+  .block-library { display: none; position: fixed; inset: 94px auto 0 0; width: min(290px,100%); z-index: 7; box-shadow: 10px 0 28px #37264110 }
   .block-library.open, .mobile-only { display: flex }
-  .project-title-wrap { display: none }
-  .topbar { gap: 6px; padding-inline: 12px }
+  .lab-panel { top: 94px }
+  .project-title-wrap {
+    position: absolute; inset: auto 14px 10px; flex-direction: row; align-items: center;
+    padding: 0; border: 0; gap: 8px;
+  }
+  #projectTitle { flex: 1; width: auto; font-size: 14px; text-overflow: ellipsis }
+  .topbar { position: relative; flex-basis: 94px; gap: 6px; padding: 0 12px 34px }
   .topbar-actions { gap: 4px }
   .topbar .brand { font-size: 20px; gap: 4px }
   .topbar .brand img { width: 34px }
   #newProjectButton { font-size: 0; padding: 7px; gap: 0 }
   .lab-toggle { padding: 8px; font-size: 12px }
   .icon-button { padding: 7px }
+  .profile-button { width: 33px; height: 33px }
+  #taskModal .profile-button { top: 14px; right: 14px }
+  .projects-content { padding: 18px 20px 44px }
+}
+@media (max-width: 410px) {
+  .topbar .brand { font-size: 0; gap: 0 }
 }
 .model-block:has([data-param="in_channels"]) .block-content { gap: 6px 9px }
 .model-block:has([data-param="in_channels"]) .parameter { gap: 4px }
@@ -304,4 +410,5 @@ button.train-chip:hover:not(:disabled) { background: white }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important }
+  .mascot * { animation: none }
 }

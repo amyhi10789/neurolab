@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=projects3" />
   <link rel="icon" href="brain.svg" />
 </head>
 
@@ -55,6 +55,12 @@
         </button>
         <button class="lab-toggle" id="labToggle" type="button" aria-expanded="false" aria-controls="trainingLab">Train
           &amp; test</button>
+        <button class="profile-button" type="button" aria-label="My projects" title="My projects" aria-controls="projectsPage">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21v-1a8 6 0 0 1 16 0v1" />
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -123,49 +129,39 @@
           </button>
         </div>
         <div class="panel-scroll">
-          <section class="control-section">
+          <section class="coach" aria-label="Model output">
+            <svg class="mascot" viewBox="0 0 78 100" aria-hidden="true">
+              <ellipse class="shadow" cx="37" cy="93" rx="24" ry="4"/>
+              <g class="buddy">
+                <path fill="#455487" d="M22 63h30v24H40l-2-15h-2l-2 15H22Z"/>
+                <path fill="#565363" d="M22 85h12v7H17v-2q0-5 5-5Zm18 0h12q5 0 5 5v2H40Z"/>
+                <path stroke="#fff" stroke-width="1.6" d="M19 90h13m10 0h13"/>
+                <g fill="#ffc799">
+                  <path d="M13 55h8v11a4 4 0 0 1-8 0Z"/>
+                  <g class="wave">
+                    <path d="m53 51 8-4 2-6q0-4 3-3l1 2q4-3 5 1 2 6-4 11l-10 6Z"/>
+                  </g>
+                  <path fill="#fffdfa" d="M29 43h16q6 0 10 3l6-3 4 10-10 5-3-3v12H22V56l-2 4-10-3 5-9q3-5 14-5Z"/>
+                  <path d="M31 40h12v5q-6 8-12 0Z"/>
+                </g>
+                <g class="buddy-head">
+                  <path fill="#ffc799" d="M17 24V19Q17 6 37 6t20 13v5c8-2 8 10 0 10q-1 11-20 11T17 34c-8 0-8-12 0-10Z"/>
+                  <path fill="#453947" d="M17 26q-4-10 1-16l-4-1q6-6 16-6 13-4 21 4 10 3 6 19l-5-4-3-9q-5 6-15 7l3-6q-7 6-15 6l-2 6Z"/>
+                  <path class="buddy-eyes" d="M28 26v3m18-3v3" stroke-width="3.7"/>
+                  <path stroke="#ef8e80" stroke-width="3" d="M23 33h4m20 0h4"/>
+                  <path d="M33 34q4 5 8 0"/>
+                </g>
+              </g>
+            </svg>
+            <p id="speech" role="status" aria-live="polite"></p>
+          </section>
+          <form id="testInputs" hidden>
             <div class="section-title-row">
-              <h3><label for="datasetSelect">Dataset</label></h3>
-              <button class="mini-help" type="button" data-help="dataset" aria-label="Dataset help">?</button>
+              <h3>Test inputs</h3>
+              <button type="button" id="nextExample">Next example ↻</button>
             </div>
-            <div class="dataset-card" id="datasetCard">
-              <div class="dataset-info">
-                <select id="datasetSelect"></select>
-                <p id="datasetDescription"></p>
-              </div>
-            </div>
-          </section>
-
-          <section class="control-section">
-            <button class="section-toggle" id="hyperparameterToggle" type="button" aria-expanded="true">
-              <span>Training settings</span>
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="m7 10 5 5 5-5" />
-              </svg>
-            </button>
-            <div class="hyperparameter-grid" id="hyperparameterPanel">
-              <label>
-                <span>Learning rate <button class="mini-help" type="button" data-help="learningRate"
-                    aria-label="Learning rate help">?</button></span>
-                <input id="learningRate" type="number" value="0.001" min="0.00001" max="1" step="any" />
-              </label>
-              <label>
-                <span>Epochs <button class="mini-help" type="button" data-help="epochs"
-                    aria-label="Epoch help">?</button></span>
-                <input id="epochs" type="number" value="20" min="1" max="500" step="1" />
-              </label>
-              <label class="full-width">
-                <span>Optimizer <button class="mini-help" type="button" data-help="optimizer"
-                    aria-label="Optimizer help">?</button></span>
-                <select id="optimizer">
-                  <option>Adam</option>
-                  <option>AdamW</option>
-                  <option>SGD</option>
-                  <option>RMSprop</option>
-                </select>
-              </label>
-            </div>
-          </section>
+            <div id="testFields"></div>
+          </form>
 
           <section class="control-section results-section">
             <div class="section-title-row">
@@ -177,8 +173,7 @@
             </div>
             <div class="chart-wrap" id="chartWrap">
               <div class="chart-placeholder" id="chartPlaceholder">
-                <img src="brain.svg" alt="" />
-                <strong>Ready when you are!</strong>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M6 8l5 6 4-3 5 5"/></svg>
                 <p>Train your model to see the graph.</p>
               </div>
               <svg class="results-chart" id="resultsChart" viewBox="0 0 360 175" role="img"
@@ -196,7 +191,7 @@
           <p id="modelSummary">0 layers · Simulated training</p>
           <div class="train-actions">
             <button class="secondary-action" id="testButton" type="button" disabled>Test</button>
-            <button class="primary-action" id="trainButton" type="button">
+            <button class="primary-action" id="trainButton" type="button" disabled>
               <svg aria-hidden="true" viewBox="0 0 24 24">
                 <path d="m9 7 8 5-8 5V7Z" />
               </svg>
@@ -209,6 +204,12 @@
   </div>
 
   <div class="modal-backdrop active" id="taskModal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+    <button class="profile-button" type="button" aria-label="My projects" title="My projects" aria-controls="projectsPage">
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21v-1a8 6 0 0 1 16 0v1" />
+      </svg>
+    </button>
     <div class="task-modal">
       <div class="brand"><img src="brain.svg" alt="" /> NeuroLab</div>
       <h1 id="taskModalTitle">What will your model do?</h1>
@@ -218,6 +219,43 @@
     </div>
   </div>
 
+  <dialog id="projectsPage" aria-labelledby="projectsTitle">
+    <div class="projects-content">
+      <header class="projects-header">
+        <button type="button" class="ghost-button" id="projectsBack" autofocus>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+          Back
+        </button>
+        <button type="button" class="ghost-button" id="projectsNew">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          New project
+        </button>
+      </header>
+      <h1 id="projectsTitle">My projects</h1>
+      <p class="projects-note">Saved in this browser</p>
+      <div id="projectGrid"></div>
+      <div id="noProjects" hidden>
+        <img src="brain.svg" alt="" width="70" />
+        <h2>No projects yet</h2>
+        <p>Choose New project to build your first model.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="projectDialog" aria-labelledby="projectActionTitle">
+    <form id="projectActionForm">
+      <h2 id="projectActionTitle"></h2>
+      <label id="renameLabel">Project name
+        <input id="renameInput" type="text" autocomplete="off" required />
+      </label>
+      <p id="deleteWarning"></p>
+      <p id="projectError" role="alert" hidden></p>
+      <div class="clear-actions">
+        <button type="button" class="secondary-action" id="cancelProjectAction" autofocus>Cancel</button>
+        <button type="submit" id="confirmProjectAction"></button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearWarning">
     <form method="dialog">
       <h2 id="clearTitle">Clear the workspace?</h2>
@@ -231,9 +269,11 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="help-popover" id="helpPopover" role="dialog" aria-modal="false"></div>
 
-  <script src="pieces.js"></script>
-  <script src="workspace.js"></script>
-  <script src="app.js"></script>
+  <script src="pieces.js?v=control1"></script>
+  <script src="workspace.js?v=projects3"></script>
+  <script src="projects.js?v=projects3"></script>
+  <script src="training.js?v=projects3"></script>
+  <script src="app.js?v=projects3"></script>
 </body>
 
 </html>

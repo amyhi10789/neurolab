@@ -1,0 +1,80 @@
+"""Training loop. Yields one dict per epoch so the API can stream progress."""
+import time
+import torch
+from torch import nn
+
+from builder import build_model, check_shapes, split_final_softmax
+import datasets
+
+OPTIMIZERS = {
+    'Adam': torch.optim.Adam, 'AdamW': torch.optim.AdamW,
+    'SGD': torch.optim.SGD, 'RMSprop': torch.optim.RMSprop,
+}
+BATCH_SIZE = 32
+MAX_EPOCHS = 500
+
+
+def validate_training(cfg):
+    epochs = int(cfg.get('epochs', 20))
+    lr = float(cfg.get('learning_rate', 0.001))
+    name = cfg.get('optimizer', 'Adam')
+    if not 1 <= epochs <= MAX_EPOCHS:
+        raise ValueError(f'Epochs must be between 1 and {MAX_EPOCHS}.')
+    if not 0 < lr <= 1:
+        raise ValueError('Learning rate must be greater than 0 and at most 1.')
+    if name not in OPTIMIZERS:
+        raise ValueError(f'Unknown optimizer "{name}".')
+    return epochs, lr, name
+
+
+def r2_score(pred, target):
+    ss_res = ((target - pred) ** 2).sum()
+    ss_tot = ((target - target.mean()) ** 2).sum()
+    return float(1 - ss_res / ss_tot.clamp_min(1e-12))
+
+
+@torch.no_grad()
+def evaluate(model, x, y, classification, loss_fn):
+    model.eval()
+    out = model(x)
+    loss = float(loss_fn(out, y))
+    metric = float((out.argmax(1) == y).float().mean()) if classification else r2_score(out, y)
+    return loss, metric
+
+
+def train(spec, seed=0):
+    """spec is the JSON from modelJSON() in app.js. Yields progress dicts, then a final one."""
+    torch.manual_seed(seed)
+    epochs, lr, opt_name = validate_training(spec.get('training', {}))
+    classification = spec['task'] in ('classification', 'image')
+
+    xt, yt, xv, yv, info, feature_names, outputs = datasets.load(spec['dataset'])
+    model, had_softmax = split_final_softmax(build_model(spec['model']))
+    check_shapes(model, xt.shape[1:], outputs)
+
+    loss_fn = nn.CrossEntropyLoss() if classification else nn.MSELoss()
+    optimizer = OPTIMIZERS[opt_name](model.parameters(), lr=lr)
+    loader = torch.utils.data.DataLoader(
+        torch.utils.data.TensorDataset(xt, yt), batch_size=BATCH_SIZE, shuffle=True)
+
+    started = time.perf_counter()
+    for epoch in range(1, epochs + 1):
+        model.train()
+        for xb, yb in loader:
+            optimizer.zero_grad()
+            loss = loss_fn(model(xb), yb)
+            if not torch.isfinite(loss):
+                raise ValueError('Training diverged (loss became NaN). Try a smaller learning rate.')
+            loss.backward()
+            optimizer.step()
+        train_loss, train_metric = evaluate(model, xt, yt, classification, loss_fn)
+        test_loss, test_metric = evaluate(model, xv, yv, classification, loss_fn)
+        yield {'type': 'epoch', 'epoch': epoch, 'epochs': epochs,
+               'loss': train_loss, 'metric': train_metric,
+               'val_loss': test_loss, 'val_metric': test_metric}
+
+    trained = {'model': model, 'softmax': had_softmax, 'classification': classification,
+               'info': info, 'dataset': spec['dataset'], 'feature_names': feature_names,
+               'test_x': xv, 'test_y': yv}
+    yield {'type': 'done', 'seconds': time.perf_counter() - started,
+           'loss': test_loss, 'metric': test_metric, '_trained': trained}

@@ -34,7 +34,7 @@ const blockCatalog = {
   identity: { name: 'nn.Identity', signature: 'nn.Identity()', category: 'basic', summary: 'Passes data through without changing it.', help: 'An Identity layer returns its input unchanged. It is useful as a placeholder while you experiment with different model shapes.', params: [] },
   flatten: { name: 'nn.Flatten', signature: 'nn.Flatten()', category: 'basic', imageOnly: true, summary: 'Turns image grids into one long list.', help: 'Flatten keeps the batch dimension and combines the other dimensions into a single feature vector, often before a Linear layer.', params: [] },
   unflatten: { name: 'nn.Unflatten', signature: 'nn.Unflatten(dim, size)', category: 'basic', imageOnly: true, summary: 'Reshapes a feature list back into a grid.', help: 'Unflatten expands the dimension you choose with <code>dim</code>. Enter each new dimension in its own size box. For example, 16 × 4 × 4 turns 256 values into 16 grids with 4 rows and 4 columns each.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }, { key: 'unflattened_size', label: 'size', value: [16, 4, 4], type: 'dimensions' }] },
-  conv2d: { name: 'nn.Conv2d', signature: 'nn.Conv2d(in, out, kernel)', category: 'convolution', summary: 'Scans images to learn visual patterns.', help: 'A 2D convolution learns small filters that slide over an image. <code>in_channels</code> is usually 1 for grayscale or 3 for RGB.', params: [{ key: 'in_channels', label: 'in', value: 1, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 16, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }] },
+  conv2d: { name: 'nn.Conv2d', signature: 'nn.Conv2d(in, out, kernel)', category: 'convolution', summary: 'Scans images to learn visual patterns.', help: 'A 2D convolution learns small filters that slide over an image. <code>in_channels</code> is usually 1 for grayscale or 3 for RGB. In Advanced mode you can also set <code>stride</code> (how far the filter jumps each step) and <code>padding</code> (zeros added around the edge).', params: [{ key: 'in_channels', label: 'in', value: 1, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 16, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: 1, type: 'number', min: 1, max: 8, advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true }] },
   convtranspose2d: { name: 'nn.ConvTranspose2d', signature: 'nn.ConvTranspose2d(in, out, kernel)', category: 'convolution', summary: 'Learns to grow a smaller grid into a larger one.', help: 'A transposed convolution increases spatial size with learned filters. It is common in image generators and decoders.', params: [{ key: 'in_channels', label: 'in', value: 16, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 8, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }] },
   relu: { name: 'nn.ReLU', signature: 'nn.ReLU()', category: 'activation', summary: 'Keeps positive values and changes negatives to zero.', help: 'ReLU adds non-linearity by computing <code>max(0, x)</code>. It is fast and is a strong default between learned layers.', params: [] },
   leakyrelu: { name: 'nn.LeakyReLU', signature: 'nn.LeakyReLU(slope)', category: 'activation', summary: 'Like ReLU, but lets a small negative signal through.', help: 'Leaky ReLU uses a small slope for negative values, which can keep neurons learning when ordinary ReLU would output zero.', params: [{ key: 'negative_slope', label: 'slope', value: 0.01, type: 'number', min: 0, step: 0.01 }] },
@@ -81,7 +81,8 @@ const tasks = {
 
 const state = {
   task: 'classification', stacks: [], history: [], training: false, hasResults: false, projectId: null,
-  chart: { loss: [], metric: [] }, abort: null, run: null
+  chart: { loss: [], metric: [] }, abort: null, run: null,
+  mode: loadMode(), parameters: null, quietCheck: false   // Simple / Advanced
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -140,6 +141,7 @@ function selectTask(taskKey, saved = null) {
   const task = tasks[taskKey];
   state.task = taskKey;
   state.datasetTarget = null;
+  state.parameters = null;
   state.history = [];
   state.projectId = saved?.id ?? uid();
   state.stacks = structuredClone(saved?.stacks ?? []);
@@ -239,7 +241,9 @@ function flattenedInputs(dataset, layers) {
     if (layer.type === 'flatten') return size > 0 ? channels * size * size : null;
     if (layer.type === 'conv2d') {
       channels = layer.out_channels;
-      size -= layer.kernel_size - 1;
+      const advanced = state.mode === 'advanced';
+      const stride = advanced ? layer.stride ?? 1 : 1, padding = advanced ? layer.padding ?? 0 : 0;
+      size = Math.floor((size + 2 * padding - layer.kernel_size) / stride) + 1;
     } else if (['maxpool2d', 'avgpool2d'].includes(layer.type)) {
       size = Math.floor(size / layer.kernel_size);
     } else if (!['activation', 'normalization', 'dropout'].includes(blockCatalog[layer.type].category)
@@ -290,7 +294,7 @@ function modelBlockHTML(block, index, blocks) {
     ${menu}
   </div>`;
   const item = blockCatalog[block.type];
-  const parameters = item.params.map(param => {
+  const parameters = item.params.filter(param => !param.advanced || state.mode === 'advanced').map(param => {
     const current = paramValue(block, param);
     if (param.type === 'dimensions') {
       const fields = current.map((value, i) => {
@@ -327,11 +331,15 @@ function modelJSON() {
   return {
     project: $('#projectTitle').value,
     task: state.task,
+    mode: state.mode,
     dataset,
     model: modelLayers().map(block => {
       const catalog = blockCatalog[block.type];
       const params = {};
-      catalog.params.forEach(param => { params[param.key] = block[param.key] ?? param.value; });
+      catalog.params.forEach(param => {
+        if (param.advanced && state.mode !== 'advanced') return;   // Simple mode ignores advanced settings
+        params[param.key] = block[param.key] ?? param.value;
+      });
       return { type: catalog.name.replace('nn.', ''), params };
     }),
     training: { learning_rate, epochs, optimizer }

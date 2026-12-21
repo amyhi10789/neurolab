@@ -3,7 +3,7 @@ import time
 import torch
 from torch import nn
 
-from builder import build_model, check_shapes, split_final_softmax
+from builder import build_model, check_shapes, check_size, split_final_softmax
 import datasets
 
 OPTIMIZERS = {
@@ -43,8 +43,9 @@ def evaluate(model, x, y, classification, loss_fn):
     return loss, metric
 
 
-def train(spec, seed=0):
-    """spec is the JSON from modelJSON() in app.js. Yields progress dicts, then a final one."""
+def train(spec, seed=0, stop=None):
+    """spec is the JSON from modelJSON() in app.js. Yields progress dicts, then a final one.
+    `stop` is an optional threading.Event: when set, training ends early and keeps what it learned."""
     torch.manual_seed(seed)
     epochs, lr, opt_name = validate_training(spec.get('training', {}))
     classification = spec['task'] in ('classification', 'image')
@@ -52,27 +53,42 @@ def train(spec, seed=0):
     xt, yt, xv, yv, info, feature_names, outputs = datasets.load(spec['dataset'])
     model, had_softmax = split_final_softmax(build_model(spec['model']))
     check_shapes(model, xt.shape[1:], outputs)
+    check_size(model, spec.get('mode', 'advanced'))
 
     loss_fn = nn.CrossEntropyLoss() if classification else nn.MSELoss()
     optimizer = OPTIMIZERS[opt_name](model.parameters(), lr=lr)
     loader = torch.utils.data.DataLoader(
         torch.utils.data.TensorDataset(xt, yt), batch_size=BATCH_SIZE, shuffle=True)
 
-    started = time.perf_counter()
+    started = last_update = time.perf_counter()
+    batches = len(loader)
+    stopped, epochs_done = False, 0
     for epoch in range(1, epochs + 1):
         model.train()
-        for xb, yb in loader:
+        for index, (xb, yb) in enumerate(loader, start=1):
+            if stop is not None and stop.is_set():      # checked every batch, so Stop is quick
+                stopped = True
+                break
             optimizer.zero_grad()
             loss = loss_fn(model(xb), yb)
             if not torch.isfinite(loss):
                 raise ValueError('Training diverged (loss became NaN). Try a smaller step size.')
             loss.backward()
             optimizer.step()
+            now = time.perf_counter()
+            if now - last_update >= 0.2 and index < batches:   # a few updates per second, not one per batch
+                last_update = now
+                yield {'type': 'progress', 'epoch': epoch, 'epochs': epochs, 'batch': index, 'batches': batches}
+        if stopped:
+            break
         train_loss, train_metric = evaluate(model, xt, yt, classification, loss_fn)
         test_loss, test_metric = evaluate(model, xv, yv, classification, loss_fn)
         yield {'type': 'epoch', 'epoch': epoch, 'epochs': epochs,
                'loss': train_loss, 'metric': train_metric,
                'val_loss': test_loss, 'val_metric': test_metric}
+        epochs_done = epoch
+    if stopped:                                         # score the partly trained model on the test set
+        test_loss, test_metric = evaluate(model, xv, yv, classification, loss_fn)
 
     trained = {'model': model, 'softmax': had_softmax, 'classification': classification,
                'info': info, 'dataset': spec['dataset'], 'feature_names': feature_names,
@@ -102,4 +118,5 @@ def train(spec, seed=0):
         actual = [float(v) * info.get('y_std', 1) + info.get('y_mean', 0) for v in yv[picks]]
     yield {'type': 'done', 'feature_names': feature_names, 'examples': examples, 'images': images, 'actual': actual,
            'class_names': datasets.CLASS_NAMES.get(spec['dataset']), 'seconds': time.perf_counter() - started,
-           'loss': test_loss, 'metric': test_metric, '_trained': trained}
+           'loss': test_loss, 'metric': test_metric, 'stopped': stopped,
+           'epochs_done': epochs_done, 'epochs': epochs, '_trained': trained}

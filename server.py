@@ -1,9 +1,11 @@
 """NeuroLab backend:  uvicorn server:app --reload --port 8000"""
 import json
+import logging
 import os
 import re
 import smtplib
 import ssl
+import threading
 import time
 from email.message import EmailMessage
 from threading import RLock
@@ -13,7 +15,6 @@ import uuid
 from collections import OrderedDict
 from pathlib import Path
 from typing import Literal, Optional
-import logging
 
 import torch
 import signup_registry as registry
@@ -23,12 +24,13 @@ from google.auth.exceptions import GoogleAuthError
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr
 
 import datasets
 import trainer
-from builder import ModelError, build_model, check_shapes, split_final_softmax
+from builder import ModelError, build_model, check_shapes, check_size, count_parameters, split_final_softmax
 
 app = FastAPI(title='NeuroLab')
 lookup_app = registry.app
@@ -38,6 +40,8 @@ app.add_middleware(CORSMiddleware,
 
 RUNS = OrderedDict()  # run_id -> trained model, newest last
 MAX_RUNS = 20
+STOPS = {}            # train_id -> Event that the Stop button sets
+TRAIN_ID = re.compile(r'[A-Za-z0-9_-]{8,64}')
 
 
 class Layer(BaseModel):
@@ -56,6 +60,8 @@ class TrainRequest(BaseModel):
     dataset: str
     model: list[Layer]
     training: TrainingSettings = TrainingSettings()
+    train_id: Optional[str] = None   # lets the browser stop this run
+    mode: Literal['simple', 'advanced'] = 'advanced'   # Simple caps the model at 10,000 parameters
 
 
 def line(payload):
@@ -66,10 +72,20 @@ def line(payload):
 def train(request: TrainRequest):
     """Streams newline-delimited JSON: one {"type":"epoch"} per epoch, then {"type":"done"}."""
     spec = request.model_dump()
+    stop = threading.Event()
+    token = request.train_id if request.train_id and TRAIN_ID.fullmatch(request.train_id) else None
+    if token:
+        STOPS[token] = stop
 
-    def stream():
+    async def stream():
+        # The training loop runs in a worker thread, one event at a time. If the browser goes away
+        # (tab closed, blocks edited), this generator is cancelled and the finally block stops the loop.
+        events = trainer.train(spec, stop=stop)
         try:
-            for event in trainer.train(spec):
+            while True:
+                event = await run_in_threadpool(next, events, None)
+                if event is None:
+                    break
                 if event['type'] == 'done':
                     run_id = uuid.uuid4().hex
                     RUNS[run_id] = event.pop('_trained')
@@ -81,8 +97,24 @@ def train(request: TrainRequest):
             yield line({'type': 'error', 'message': str(error)})
         except Exception as error:  # dataset download failures, etc.
             yield line({'type': 'error', 'message': f'Training failed: {error}'})
+        finally:
+            stop.set()
+            STOPS.pop(token, None)
 
     return StreamingResponse(stream(), media_type='application/x-ndjson')
+
+
+class StopRequest(BaseModel):
+    train_id: str
+
+
+@app.post('/stop')
+def stop_training(request: StopRequest):
+    """Ask a running training job to finish early. The model trained so far is kept."""
+    event = STOPS.pop(request.train_id, None)
+    if event:
+        event.set()
+    return {'stopping': bool(event)}
 
 
 @app.post('/validate')
@@ -97,7 +129,12 @@ def validate(request: TrainRequest):
         check_shapes(model, shape, datasets.CLASSES.get(request.dataset, 1))
     except (ModelError, ValueError) as error:
         return {'ok': False, 'message': str(error)}
-    return {'ok': True, 'input_shape': list(shape)}
+    parameters = count_parameters(model)
+    try:
+        check_size(model, request.mode)
+    except ModelError as error:
+        return {'ok': False, 'message': str(error), 'parameters': parameters}
+    return {'ok': True, 'input_shape': list(shape), 'parameters': parameters}
 
 
 class PredictRequest(BaseModel):
@@ -155,7 +192,7 @@ def send_mail(address, subject, body):
 
 
 def validate_address(address):
-    if len(address) > 254 or not re.fullmatch(r"[A-Za-z0-9_.+%-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,63}", address):
+    if len(address) > 254 or not re.fullmatch(r"[A-Za-z0-9_.+%'-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,63}", address):
         raise HTTPException(400, 'Enter a valid email address.')
 
 

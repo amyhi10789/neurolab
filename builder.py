@@ -4,9 +4,7 @@ from torch import nn
 
 
 def _tuple(text):
-    """Accept the canvas's individual size fields and older comma-separated sizes."""
-    if isinstance(text, (list, tuple)):
-        return tuple(int(part) for part in text)
+    """'16, 4, 4' -> (16, 4, 4)"""
     if isinstance(text, (int, float)):
         return (int(text),)
     return tuple(int(part) for part in str(text).replace('(', '').replace(')', '').split(',') if part.strip())
@@ -18,7 +16,8 @@ LAYERS = {
     'Identity': lambda p: nn.Identity(),
     'Flatten': lambda p: nn.Flatten(),
     'Unflatten': lambda p: nn.Unflatten(int(p['dim']), _tuple(p['unflattened_size'])),
-    'Conv2d': lambda p: nn.Conv2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size'])),
+    'Conv2d': lambda p: nn.Conv2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size']),
+                                  stride=int(p.get('stride', 1)), padding=int(p.get('padding', 0))),
     'ConvTranspose2d': lambda p: nn.ConvTranspose2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size'])),
     'ReLU': lambda p: nn.ReLU(),
     'LeakyReLU': lambda p: nn.LeakyReLU(float(p['negative_slope'])),
@@ -55,6 +54,28 @@ def build_model(layers):
     if not modules:
         raise ModelError('Add at least one layer to train.')
     return nn.Sequential(*modules)
+
+
+SIMPLE_LIMIT = 10_000   # trainable parameters allowed in Simple mode (keep in sync with training.js)
+
+
+def count_parameters(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
+def check_size(model, mode):
+    """Simple mode caps the number of trainable parameters. Advanced mode has no cap."""
+    if mode != 'simple':
+        return
+    total = count_parameters(model)
+    if total <= SIMPLE_LIMIT:
+        return
+    sizes = [(sum(p.numel() for p in layer.parameters()), i, layer) for i, layer in enumerate(model, start=1)]
+    size, index, layer = max(sizes, key=lambda item: item[0])
+    raise ModelError(
+        f'Simple mode allows up to {SIMPLE_LIMIT:,} parameters, but this model has {total:,}. '
+        f'Layer {index} ({layer.__class__.__name__}) alone has {size:,}. '
+        'Make the layers smaller (for example fewer outputs, or pool the image first), or switch to Advanced.')
 
 
 def split_final_softmax(model):

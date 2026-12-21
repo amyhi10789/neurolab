@@ -13,6 +13,7 @@ import uuid
 from collections import OrderedDict
 from pathlib import Path
 from typing import Literal, Optional
+import logging
 
 import torch
 import signup_registry as registry
@@ -222,7 +223,8 @@ def check_email_available(address):
         auth.get_user_by_email(address, app=lookup_app)
     except auth.UserNotFoundError:
         return
-    except (FirebaseError, GoogleAuthError, OSError, ValueError):
+    except (FirebaseError, GoogleAuthError, OSError, ValueError) as error:
+        logging.getLogger('uvicorn.error').error('Email lookup failed: %r', error)
         raise HTTPException(503, 'Could not check this email. Please try again later.') from None
     raise HTTPException(409, 'This email is already registered. Try logging in.')
 

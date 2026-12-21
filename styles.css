@@ -2668,3 +2668,10 @@ body:has(#accountPage:not([hidden])) :is(.app-shell, #taskModal) {
   margin: 14px 0;
   color: #a53050
 }
+
+.train-progress[hidden] { display: none }
+.progress-bar { height: 10px; border-radius: 999px; background: #eee8f7; overflow: hidden; margin: 0 0 6px }
+.progress-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #7756b4, #4c6fff); transition: width .25s ease }
+.primary-action.is-stop { background: #c2415d; border-color: #a3314b; box-shadow: 0 2px #82263b }
+.primary-action.is-stop:hover:not(:disabled) { background: #a8344e }
+@media (prefers-reduced-motion: reduce) { .progress-bar span { transition: none } }

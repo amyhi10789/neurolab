@@ -144,9 +144,17 @@ function trainingIssue() {
 
 function updateTrainButtons() {
   const issue = trainingIssue();
-  const button = $('#trainButton');
-  button.disabled = state.training || !!issue;
-  button.title = issue;
+  const running = state.training, stopping = running && state.stopping;
+  for (const button of $$('#trainButton, #networkColumn button.train-chip')) {
+    // While training, the big button becomes Stop. The small chip on the event block stays off.
+    button.disabled = button.id === 'trainButton' ? stopping || (!running && !!issue) : running || !!issue;
+    button.title = issue;
+  }
+  const train = $('#trainButton');
+  train.classList.toggle('is-stop', running);
+  train.querySelector('path').setAttribute('d', running ? 'M8 8h8v8H8Z' : 'm9 7 8 5-8 5V7Z');   // square or play
+  if (running) train.querySelector('span').textContent = stopping ? 'Stopping…' : 'Stop';
+  $('#trainProgress').hidden = !running;
 }
 
 function showSetupHint() {
@@ -210,39 +218,108 @@ function showEpoch(event) {
   $('#primaryMetric').textContent = state.task === 'regression'
     ? event.val_metric.toFixed(2) : `${Math.round(event.val_metric * 100)}%`;
   $('#lossMetric').textContent = event.val_loss.toFixed(3);
-  $('#trainButton span').textContent = `Round ${Math.min(event.epoch + 1, event.epochs)}/${event.epochs}`;
+  showProgress(event);
 }
-
 function finishTraining(event) {
   state.training = false;
+  state.stopping = state.streaming = false;
   state.abort = null;
   state.hasResults = true;
   state.run = {id: event.run_id, examples: event.examples, images: event.images, actual: event.actual,
     names: event.class_names, fields: event.feature_names, image: state.task === 'image'};
   $('#timeMetric').textContent = `${event.seconds.toFixed(1)}s`;
+  $('#primaryMetric').textContent = state.task === 'regression'
+    ? event.metric.toFixed(2) : `${Math.round(event.metric * 100)}%`;
+  $('#lossMetric').textContent = event.loss.toFixed(3);
+  if (!state.chart.loss.length) {               // stopped before the first epoch finished
+    $('#chartPlaceholder').style.display = 'flex';
+    $('#resultsChart').style.display = 'none';
+  }
   updateTrainButtons();
   $('#trainButton span').textContent = 'Train again';
   $('#testButton').disabled = false;
   $('#runStatus').className = 'status-chip done';
-  $('#runStatus').innerHTML = '<span></span> Trained';
+  $('#runStatus').innerHTML = `<span></span> ${event.stopped ? 'Stopped' : 'Trained'}`;
   state.example = 0;
   fillExample();
   $('#testInputs').hidden = false;
-  say('Training complete! Try some inputs and test your model.');
+  say(!event.stopped ? 'Training complete! Try some inputs and test your model.'
+    : event.epochs_done ? `Stopped after ${event.epochs_done} of ${event.epochs} epochs. You can still test this model.`
+    : 'Stopped before the first epoch finished, so this model has barely learned. You can still test it.');
+}
+
+function newTrainId() {
+  const bytes = new Uint8Array(16);
+  (window.crypto || {getRandomValues: a => a.map(() => Math.random() * 256)}).getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sendStop(trainId) {            // true when the server answered OK
+  try {
+    const response = await fetch(API + '/stop', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({train_id: trainId}), keepalive: true});
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function formatTime(seconds) {
+  const s = Math.max(1, Math.ceil(seconds));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+// Progress comes from the server: "progress" events carry the batch inside the current epoch,
+// "epoch" events mark a finished epoch. The time left is a simple estimate from the pace so far.
+function showProgress(event) {
+  const inEpoch = event.type === 'progress' ? event.batch / event.batches : 1;
+  const fraction = Math.min(1, (event.epoch - 1 + inEpoch) / event.epochs);
+  const elapsed = (performance.now() - state.trainStart) / 1000;
+  const left = fraction > 0.03 && elapsed > 2 ? elapsed / fraction - elapsed : null;
+  const percent = Math.round(fraction * 100);
+  $('#progressFill').style.width = `${percent}%`;
+  $('#progressBar').setAttribute('aria-valuenow', percent);
+  if (state.stopping) return;
+  $('#progressText').textContent = `Epoch ${event.epoch} of ${event.epochs} · ${percent}%` +
+    (left === null ? '' : ` · about ${formatTime(left)} left`);
+}
+
+async function stopTraining() {
+  if (!state.training || state.stopping) return;
+  if (!state.streaming) {                       // still checking shapes: nothing to wait for
+    resetResults();
+    return say('Stopped.');
+  }
+  state.stopping = true;                        // the server finishes the current batch, then sends "done"
+  updateTrainButtons();
+  $('#progressText').textContent = 'Stopping…';
+  const trainId = state.trainId;
+  // Never wait forever: if the server can't be told (old server files, network trouble) or doesn't
+  // finish within a few seconds, stop listening and reset the panel.
+  const giveUp = () => {
+    if (state.training && state.trainId === trainId)
+      failTraining('This training run has been stopped. Press "Train model" to start training again');
+  };
+  if (!await sendStop(trainId)) return giveUp();
+  setTimeout(giveUp, 8000);
 }
 
 async function trainModel() {
-  if (state.training) return;
+  if (state.training) return stopTraining();      // the same button stops a run
   $('.panel-scroll').scrollTop = 0;
   const issue = trainingIssue();
   if (issue) return say(issue);
   resetResults();
   const controller = new AbortController();
-  state.abort = controller;
+  const trainId = newTrainId();
+  Object.assign(state, {trainId, streaming: false, stopping: false, trainStart: performance.now()});
+  // resetResults() in app.js calls state.abort.abort() when blocks change mid-run.
+  state.abort = {abort() { controller.abort(); if (state.streaming) sendStop(trainId); }};
   state.training = true;
+  $('#progressFill').style.width = '0%';
+  $('#progressText').textContent = 'Checking your layers…';
   updateTrainButtons();
   say('Checking that your layers fit the data…');
-  $('#trainButton span').textContent = 'Checking…';
   $('#runStatus').className = 'status-chip training';
   $('#runStatus').innerHTML = '<span></span> Checking';
   try {
@@ -250,11 +327,13 @@ async function trainModel() {
     if (!check.ok) throw new BackendError(check.message);
 
     say('Training model…');
-    $('#trainButton span').textContent = `Round 1/${trainingSettings().epochs}`;
+    state.trainStart = performance.now();
+    $('#progressText').textContent = 'Starting…';
     $('#runStatus').innerHTML = '<span></span> Training';
     $('#chartPlaceholder').style.display = 'none';
     $('#resultsChart').style.display = 'block';
-    const response = await postJSON('/train', modelJSON(), controller.signal);
+    state.streaming = true;
+    const response = await postJSON('/train', {...modelJSON(), train_id: trainId}, controller.signal);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '', finished = false;
@@ -269,6 +348,7 @@ async function trainModel() {
         if (!text) continue;
         const event = JSON.parse(text);
         if (event.type === 'epoch') showEpoch(event);
+        else if (event.type === 'progress') showProgress(event);
         else if (event.type === 'error') throw new BackendError(event.message);
         else if (event.type === 'done') { finishTraining(event); finished = true; }
       }

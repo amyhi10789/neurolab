@@ -234,6 +234,11 @@
 
         <div class="train-footer">
           <p id="modelSummary">0 layers · PyTorch training</p>
+          <div class="train-progress" id="trainProgress" hidden>
+            <div class="progress-bar" id="progressBar" role="progressbar" aria-label="Training progress"
+              aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progressFill"></span></div>
+            <p id="progressText"></p>
+          </div>
           <div class="train-actions">
             <button class="secondary-action" id="testButton" type="button" disabled>Test</button>
             <button class="primary-action" id="trainButton" type="button" disabled>

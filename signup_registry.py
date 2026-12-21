@@ -1,5 +1,6 @@
 """Private Firebase username reservations and first login after approval."""
 import hashlib
+import logging
 import os
 from pathlib import Path
 import re
@@ -37,7 +38,9 @@ def cloud_operation(fn):
             return fn(*args, **kwargs)
         except auth.EmailAlreadyExistsError:
             raise HTTPException(409, REGISTERED) from None
-        except (GoogleAPIError, FirebaseError, GoogleAuthError, OSError, ValueError):
+        except (GoogleAPIError, FirebaseError, GoogleAuthError, OSError, ValueError) as error:
+            # Shows the real reason in the server window. Never logs emails or passwords.
+            logging.getLogger('uvicorn.error').error('Account service failed: %r', error)
             raise HTTPException(503, 'Could not reach the account service. Please try again.') from None
     return call
 

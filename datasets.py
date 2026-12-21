@@ -10,9 +10,19 @@ MAX_IMAGE_TRAIN = 10_000  # keeps CPU training of image models to seconds, not m
 
 def _split(x, y, classification, test_fraction=0.2):
     rng = np.random.default_rng(SEED)
-    order = rng.permutation(len(x))
-    cut = int(len(x) * (1 - test_fraction))
-    train, test = order[:cut], order[cut:]
+    if classification:
+        train, test = [], []
+        for c in np.unique(y):
+            idx = rng.permutation(np.flatnonzero(y == c))
+            cut = int(round(len(idx) * (1 - test_fraction)))
+            train.append(idx[:cut])
+            test.append(idx[cut:])
+        train = rng.permutation(np.concatenate(train))
+        test = rng.permutation(np.concatenate(test))
+    else:
+        order = rng.permutation(len(x))
+        cut = int(len(x) * (1 - test_fraction))
+        train, test = order[:cut], order[cut:]
     return x[train], y[train], x[test], y[test]
 
 
@@ -31,6 +41,10 @@ def _tabular(x, y, classification):
     return (torch.tensor((xt - mean) / std), torch.tensor(yt),
             torch.tensor((xv - mean) / std), torch.tensor(yv), info)
 
+def standardize(values, info):
+    """Turn one row of raw feature values into model input (same steps as training)."""
+    x = np.array(values, dtype=np.float32)
+    return torch.tensor((x - info['mean']) / info['std'])
 
 def _csv(name, url=None):
     import pandas as pd
@@ -67,13 +81,9 @@ def load_penguins():
 
 
 def load_titanic():
-    df = _csv('titanic.csv', 'https://raw.githubusercontent.com/mwaskom/seaborn-data/master/titanic.csv')
-    df = df.assign(age=df['age'].fillna(df['age'].median()), sex=(df['sex'] == 'male').astype(int))
-    df['embarked'] = df['embarked'].fillna('S').map({'S': 0, 'C': 1, 'Q': 2})
-    cols = ['pclass', 'sex', 'age', 'sibsp', 'parch', 'fare', 'embarked', 'alone']
-    df['alone'] = df['alone'].astype(int)
-    return _tabular(df[cols].values, df['survived'].values, True) + (cols,)
-
+    df = _csv('titanic_clean.csv')
+    cols = ['PassengerId', 'Pclass', 'Sex', 'Age', 'SibSp', 'Parch', 'Fare']
+    return _tabular(df[cols].values, df['Survived'].values, True) + (cols,)
 
 def load_housing():
     from sklearn.datasets import fetch_california_housing

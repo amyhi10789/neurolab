@@ -67,12 +67,6 @@ def load_iris():
     names = [n.replace(' (cm)', '') for n in data.feature_names]
     return _tabular(data.data, data.target, True) + (names,)
 
-def load_cancer():
-    from sklearn.datasets import load_breast_cancer
-    data = load_breast_cancer()
-    return _tabular(data.data, data.target, True) + (data.feature_names.tolist(),)
-
-
 def load_penguins():
     df = _csv('penguins.csv', 'https://raw.githubusercontent.com/mwaskom/seaborn-data/master/penguins.csv').dropna()
     cols = ['bill_length_mm', 'bill_depth_mm', 'flipper_length_mm', 'body_mass_g']
@@ -90,17 +84,6 @@ def load_housing():
     data = fetch_california_housing()
     # California housing targets are in units of $100,000. Display dollars in the UI.
     return _tabular(data.data, data.target * 100_000, False) + (data.feature_names,)
-
-
-def load_wine():
-    import pandas as pd
-    path = os.path.join(DATA_DIR, 'winequality-red.csv')
-    if not os.path.exists(path):
-        url = 'https://archive.ics.uci.edu/ml/machine-learning-databases/wine-quality/winequality-red.csv'
-        pd.read_csv(url, sep=';').to_csv(path, index=False)
-    df = pd.read_csv(path, sep=None, engine='python')
-    cols = [c for c in df.columns if c != 'quality']
-    return _tabular(df[cols].values, df['quality'].values, False) + (cols,)
 
 
 def load_students():
@@ -127,17 +110,16 @@ def _images(name):
 
 LOADERS = {
     'iris': load_iris, 'penguins': load_penguins, 'titanic': load_titanic,
-    'cancer': load_cancer, 'housing': load_housing, 'students': load_students, 'wine': load_wine,
+    'housing': load_housing, 'students': load_students,
     'mnist': lambda: _images('mnist'), 'cifar10': lambda: _images('cifar10'),
 }
-CLASSES = {'iris': 3, 'penguins': 3, 'cancer': 2, 'titanic': 2, 'mnist': 10, 'cifar10': 10}
+CLASSES = {'iris': 3, 'penguins': 3, 'titanic': 2, 'mnist': 10, 'cifar10': 10}
 # Input shape per example, so /validate can check a model without loading (or downloading) data.
 SHAPES = {'iris': (4,), 'penguins': (4,), 'titanic': (7,), 'housing': (8,),
-          'students': (5,), 'wine': (11,), 'cancer': (30,), 'mnist': (1, 28, 28), 'cifar10': (3, 32, 32)}
+          'students': (5,), 'mnist': (1, 28, 28), 'cifar10': (3, 32, 32)}
 CLASS_NAMES = {
     'iris': ['setosa', 'versicolor', 'virginica'], 'penguins': ['Adelie', 'Chinstrap', 'Gentoo'],
     'titanic': ['did not survive', 'survived'],
-    'cancer': ['malignant', 'benign'],
     'mnist': [str(i) for i in range(10)],
     'cifar10': ['airplane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse', 'ship', 'truck'],
 }

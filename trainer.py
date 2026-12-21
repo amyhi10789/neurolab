@@ -19,9 +19,9 @@ def validate_training(cfg):
     lr = float(cfg.get('learning_rate', 0.001))
     name = cfg.get('optimizer', 'Adam')
     if not 1 <= epochs <= MAX_EPOCHS:
-        raise ValueError(f'Epochs must be between 1 and {MAX_EPOCHS}.')
+        raise ValueError(f'Rounds must be between 1 and {MAX_EPOCHS}.')
     if not 0 < lr <= 1:
-        raise ValueError('Learning rate must be greater than 0 and at most 1.')
+        raise ValueError('Step size must be greater than 0 and at most 1.')
     if name not in OPTIMIZERS:
         raise ValueError(f'Unknown optimizer "{name}".')
     return epochs, lr, name
@@ -65,7 +65,7 @@ def train(spec, seed=0):
             optimizer.zero_grad()
             loss = loss_fn(model(xb), yb)
             if not torch.isfinite(loss):
-                raise ValueError('Training diverged (loss became NaN). Try a smaller learning rate.')
+                raise ValueError('Training diverged (loss became NaN). Try a smaller step size.')
             loss.backward()
             optimizer.step()
         train_loss, train_metric = evaluate(model, xt, yt, classification, loss_fn)

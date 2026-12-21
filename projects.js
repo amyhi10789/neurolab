@@ -1,8 +1,50 @@
-// One key per project keeps edits in different projects independent.
+// Drafts stay in memory until the user signs in.
 const projects = new Map();
-const projectPrefix = 'neurolab-project:';
-const legacyKey = 'neurolab-project';
-const projectKey = id => id === 'legacy' ? legacyKey : projectPrefix + id;
+
+// The URL identifies the page. Drafts and signup fields never enter history.
+function visitPage(hash, replace = false) {
+  if (location.hash === hash) return;
+  const url = hash || location.pathname;
+  if (replace) history.replaceState(history.state, '', url);
+  else history.pushState({fromLab: true}, '', url);
+}
+
+function labRoute() {
+  return state.projectId && !$('.app-shell').inert ? '#/project/' + state.projectId : '';
+}
+
+function goBack(fallback) {
+  if (history.state?.fromLab) history.back();
+  else fallback();
+}
+
+function showProjects() {
+  const page = $('#projectsPage');
+  if (page.open || !account) return;
+  saveProject();
+  renderProjects();
+  page.showModal();
+  page.scrollTop = 0;
+  visitPage('#/projects');
+}
+
+function restoreLabPage(hash) {
+  const page = $('#projectsPage');
+  if (hash === '#/projects' && account) return showProjects();
+  if (page.open) page.close();
+  if (hash.startsWith('#/project/')) {
+    const project = projects.get(hash.slice('#/project/'.length));
+    if (project) {
+      if (labRoute() !== hash) {
+        saveProject();
+        selectTask(project.task, project);
+      }
+      return;
+    }
+  }
+  visitPage('', true);
+  showChooser(true);
+}
 
 function recentProjects() {
   return [...projects.values()].sort((a, b) => b.updated - a.updated);
@@ -16,49 +58,36 @@ function nextProjectName(task) {
   return `${prefix} ${number}`;
 }
 
-function loadProjects() {
-  let keys;
-  try {
-    keys = Object.keys(localStorage);
-  } catch {
-    return; // The in-memory collection still works if browser storage is disabled.
-  }
-  for (const key of keys) {
-    if (key !== legacyKey && !key.startsWith(projectPrefix)) continue;
-    try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (!saved || !Object.hasOwn(tasks, saved.task)) continue;
-      const id = key === legacyKey ? 'legacy' : key.slice(projectPrefix.length);
-      if (!Array.isArray(saved.stacks) && Array.isArray(saved.blocks)) {
-        // Older drafts saved layers separately from the event at the top.
-        if (saved.trainEvent !== false) saved.blocks.unshift(createBlock('train'));
-        saved.stacks = saved.blocks.length ? [{x: 36, y: 60, blocks: saved.blocks}] : [];
-      }
-      if (!Array.isArray(saved.stacks)) continue;
-      const title = saved.title || saved.project || 'Untitled network';
-      projects.set(id, {...saved, id, title, updated: saved.updated || 0});
-    } catch {
-      // A damaged save should not hide the other projects.
-    }
-  }
-}
-
 function saveProject() {
-  if (!state.projectId || $('.app-shell').inert) return;
+  if (switchingAccount || !state.projectId || $('.app-shell').inert) return;
   clearTimeout(saveProject.timer);
+  saveProject.timer = null;
   const title = $('#projectTitle').value.trim() || projects.get(state.projectId)?.title || nextProjectName(state.task);
   const project = {
     ...modelJSON(), id: state.projectId, title, project: title, updated: Date.now(),
     stacks: structuredClone(state.stacks), view: canvasView()
   };
   projects.set(project.id, project);
-  try {
-    localStorage.setItem(projectKey(project.id), JSON.stringify(project));
-    $('#savedState').innerHTML = '<span></span> Saved locally';
-  } catch {
-    project.sessionOnly = true;
-    $('#savedState').textContent = 'Session only';
+  const status = $('#savedState');
+  status.disabled = !!account;
+  if (account) {
+    $('#savedState').textContent = 'Saving…';
+    writeProject('save', project).then(() => {
+      if (state.projectId === project.id && projects.get(project.id) === project)
+        $('#savedState').textContent = 'Saved to account';
+    }).catch(err => {
+      if (projects.get(project.id) !== project) return;
+      project.sessionOnly = true;
+      if (state.projectId === project.id) {
+        status.textContent = 'Not saved · Retry';
+        status.disabled = false;
+      }
+      showToast(err.message);
+    });
+    return;
   }
+  project.sessionOnly = true;
+  status.textContent = 'Guest · Log in to save';
 }
 
 function renderProjects() {
@@ -82,7 +111,7 @@ function renderProjects() {
         <strong>${name}</strong>
         <span>${task.name}</span>
         <span>${dataset ? dataset.name + ' · ' : ''}${count} ${count === 1 ? 'block' : 'blocks'}</span>
-        <small>${project.sessionOnly ? 'Session only' : date}</small>
+        <small>${project.sessionOnly ? 'Not saved' : date}</small>
       </span>
       <svg class="arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
       </button>
@@ -100,12 +129,13 @@ function renderProjects() {
   }).join('');
 }
 
-function deleteProject(project) {
-  if (!project.sessionOnly) localStorage.removeItem(projectKey(project.id));
+async function deleteProject(project) {
+  if (account) await writeProject('delete', {id: project.id});
   projects.delete(project.id);
   if (state.projectId !== project.id) return;
   // Detach the editor before navigating so autosave can't recreate this project.
   clearTimeout(saveProject.timer);
+  saveProject.timer = null;
   state.projectId = null;
   state.stacks = [];
   state.history = [];
@@ -114,9 +144,12 @@ function deleteProject(project) {
   showChooser();
 }
 
-function renameProject(project, title) {
+async function renameProject(project, title) {
   const updated = {...project, title, project: title, updated: Date.now()};
-  if (!project.sessionOnly) localStorage.setItem(projectKey(project.id), JSON.stringify(updated));
+  if (account) {
+    delete updated.sessionOnly;
+    await writeProject('save', updated);
+  }
   projects.set(project.id, updated);
   if (state.projectId === project.id) $('#projectTitle').value = title;
 }
@@ -150,15 +183,19 @@ function bindProjectActions() {
   });
   input.addEventListener('input', () => input.setCustomValidity(input.value.trim() ? '' : 'Enter a project name.'));
   $('#cancelProjectAction').addEventListener('click', () => dialog.close());
-  $('#projectActionForm').addEventListener('submit', event => {
+  $('#projectActionForm').addEventListener('submit', async event => {
     event.preventDefault();
+    if (confirm.disabled) return;
+    confirm.disabled = true;
     try {
-      if (input.disabled) deleteProject(project);
-      else renameProject(project, input.value.trim());
+      if (input.disabled) await deleteProject(project);
+      else await renameProject(project, input.value.trim());
     } catch {
-      error.textContent = 'Couldn’t update this project in browser storage. Please try again.';
+      error.textContent = 'Couldn’t update this project. Please try again.';
       error.hidden = false;
       return;
+    } finally {
+      confirm.disabled = false;
     }
     dialog.close();
     updateResumeProject();
@@ -173,7 +210,7 @@ function bindProjectEvents() {
   const page = $('#projectsPage');
   const title = $('#projectTitle');
   title.addEventListener('input', () => {
-    $('#savedState').textContent = 'Saving…';
+    if (account) $('#savedState').textContent = 'Saving…';
     clearTimeout(saveProject.timer);
     saveProject.timer = setTimeout(saveProject, 350);
   });
@@ -181,16 +218,10 @@ function bindProjectEvents() {
     saveProject();
     title.value = projects.get(state.projectId).title;
   });
-  window.addEventListener('pagehide', () => {
-    if (!page.open) saveProject();
-  });
-  $$('.profile-button').forEach(button => button.addEventListener('click', () => {
-    saveProject();
-    renderProjects();
-    page.showModal();
-    page.scrollTop = 0;
-  }));
-  $('#projectsBack').addEventListener('click', () => page.close());
+  $$('.my-projects').forEach(button => button.addEventListener('click', showProjects));
+  const back = () => goBack(() => { page.close(); visitPage(labRoute(), true); });
+  $('#projectsBack').addEventListener('click', back);
+  page.addEventListener('cancel', event => { event.preventDefault(); back(); });
   $('#projectsNew').addEventListener('click', () => {
     page.close();
     showChooser();
@@ -200,7 +231,7 @@ function bindProjectEvents() {
     if (!button) return;
     const project = projects.get(button.dataset.projectId);
     if (page.open) page.close();
-    if (project.id === state.projectId && !$('.app-shell').inert) return;
+    if (project.id === state.projectId && !$('.app-shell').inert) return visitPage(labRoute());
     toggleLab(false);
     $('#blockLibrary').classList.remove('open');
     selectTask(project.task, project);

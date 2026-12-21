@@ -1,5 +1,5 @@
 // Coordinates are relative to a stable world origin, even as the scroll area grows.
-const SNAP_DISTANCE = 26;
+const SNAP_DISTANCE = 32;
 const GUTTER = 880;
 const JOIN = 2; // adjoining outlines share a stroke
 const ZOOM_STEPS = [.1, .25, .5, .67, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -195,7 +195,7 @@ function snapTargets(source, moving) {
     if (!length) return;
     const first = stack.blocks[0];
     if (isLayer(first) || (first.type === 'control' && moving.length === 1 && moving[0].type === 'train')) {
-      targets.push({ stack, index: 0, x: stack.x - (wraps ? CONTROL_INDENT : 0), y: stack.y, element: element.firstElementChild });
+      targets.push({ stack, index: 0, x: stack.x - (wraps ? CONTROL_INDENT : 0), y: stack.y, element });
     }
     if (moving[0].type === 'train') return;
     for (let index = 1; index <= length; index++) {
@@ -204,7 +204,7 @@ function snapTargets(source, moving) {
       if (index < length && stack.blocks[index].type === 'control') continue;
       if (wraps && previous.type !== 'train') continue;
       const inset = previous.type === 'control' ? CONTROL_INDENT : piece.offsetLeft;
-      targets.push({ stack, index, x: stack.x + inset, y: stack.y + piece.offsetTop + piece.offsetHeight - JOIN, element: piece });
+      targets.push({ stack, index, x: stack.x + inset, y: stack.y + piece.offsetTop + piece.offsetHeight - JOIN, element });
     }
   });
   return targets;
@@ -221,6 +221,41 @@ function nearestSnap(targets, point, height) {
     }
   }
   return best;
+}
+
+function updateControlArm(stack) {
+  const control = stack.querySelector('.control-block');
+  if (control) drawControl(control);
+}
+
+// Lay out the placeholder with the real stack so the control arm and any
+// following layers make exactly the space needed. Only dropStack edits blocks.
+function showSnapPreview(drag, next) {
+  const previous = drag.snap;
+  if (previous?.element === next?.element && previous?.index === next?.index) return;
+  if (previous) {
+    drag.placeholders.forEach(piece => {
+      outlineObserver.unobserve(piece);
+      piece.remove();
+    });
+    positionElement(previous.element, previous.stack);
+    updateControlArm(previous.element);
+  }
+  drag.snap = next;
+  if (!next) return;
+  const {element, index} = next;
+  if (index === 0) positionElement(element, next);
+  const after = element.children[index] || null;
+  drag.placeholders = [...drag.ghost.children].map(piece => {
+    const placeholder = piece.cloneNode(true);
+    placeholder.inert = true;
+    placeholder.removeAttribute('data-block-id');
+    placeholder.classList.add('snap-preview');
+    element.insertBefore(placeholder, after);
+    outlineObserver.observe(placeholder);
+    return placeholder;
+  });
+  updateControlArm(element);
 }
 
 function dropStack({ source, moving, snap, point }) {
@@ -322,7 +357,13 @@ function bindCanvasDrag() {
       $('#blockLibrary').classList.remove('open');
     } else {
       mobileLibrary.classList.add('delete-ready');
-      for (let el = piece; el; el = el.nextElementSibling) el.classList.add('dragging');
+      if (datasetId) piece.classList.add('dragging');
+      else {
+        drag.home = piece.parentElement;
+        drag.lifted = [...drag.home.children].slice(source.index);
+        drag.lifted.forEach(block => block.remove());
+        updateControlArm(drag.home);
+      }
     }
   }
 
@@ -349,12 +390,8 @@ function bindCanvasDrag() {
       return;
     }
     drag.point = { x: Math.round((clientX - dx - rect.left) / zoom + view.x), y: Math.round((clientY - dy - rect.top) / zoom + view.y) };
-    drag.snap?.element.classList.remove('snap-target');
-    drag.snap = drag.inside ? nearestSnap(drag.targets, drag.point, drag.joinHeight) : null;
-    drag.snap?.element.classList.add('snap-target');
-    ghost.classList.toggle('snapped', !!drag.snap);
-    const pos = drag.snap || drag.point;
-    positionElement(ghost, { x: (pos.x - view.x) * zoom + rect.left, y: (pos.y - view.y) * zoom + rect.top });
+    showSnapPreview(drag, drag.inside ? nearestSnap(drag.targets, drag.point, drag.joinHeight) : null);
+    positionElement(ghost, {x: clientX - dx, y: clientY - dy});
   }
 
   function edgeScroll() {
@@ -401,7 +438,12 @@ function bindCanvasDrag() {
     if (drag.ghost) {
       if (event?.type === 'pointerup') move(event);
       cancelAnimationFrame(drag.frame);
-      drag.snap?.element.classList.remove('snap-target');
+      const snap = drag.snap;
+      showSnapPreview(drag, null);
+      if (drag.home) {
+        drag.home.append(...drag.lifted);
+        updateControlArm(drag.home);
+      }
       drag.slot?.classList.remove('drop-target');
       canvas.classList.remove('placing-dataset');
       $$('.dragging').forEach(piece => piece.classList.remove('dragging'));
@@ -421,7 +463,7 @@ function bindCanvasDrag() {
             showToast('Drop the dataset into the slot on “Train model with”.');
           }
         } else if (drag.deleting) removeBlock(drag.moving[0].id, drag.moving.length);
-        else if (drag.inside) dropStack(drag);
+        else if (drag.inside) dropStack({...drag, snap});
       }
     }
     if (canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);

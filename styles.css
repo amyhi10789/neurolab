@@ -73,9 +73,20 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
   background: var(--mist); color: var(--violet); flex: none;
 }
-.profile-button:hover { background: #e7dcff }
+.profile-menu {
+  position: absolute; right: 0; top: calc(100% + 8px); width: 166px;
+  padding: 5px; background: white; border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: 0 6px 24px #3726411a;
+}
+.profile-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 12px; border-radius: 11px; font-size: 14px;
+}
+.profile-menu svg { color: var(--violet); width: 17px; height: 17px }
+.profile-menu button:hover, .profile-menu button:focus-visible { background: var(--mist) }
+.profile-button[aria-expanded="true"], .profile-button:hover { background: #e7dcff }
 .profile-button svg { width: 21px; height: 21px }
-#taskModal .profile-button { position: absolute; top: 16px; right: 22px }
+#taskModal .account-actions { position: absolute; top: 16px; right: 22px }
 #projectsPage {
   position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
   margin: 0; padding: 0; border: 0; overflow: auto; color: var(--ink); background: var(--dots), var(--paper);
@@ -83,10 +94,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .projects-content { max-width: 1060px; margin: auto; padding: 28px 30px 70px }
 .projects-header { display: flex; justify-content: space-between; align-items: center }
 .projects-header .ghost-button { background: white; border: 1px solid var(--line); font-size: 14px; padding-inline: 14px }
-#projectsNew { background: var(--violet); color: white }
+#projectsNew { margin-left: auto; margin-right: 10px; background: var(--violet); color: white }
 #projectsNew:hover { background: #5c408d }
 #projectsTitle { font-size: clamp(32px,4vw,44px); font-weight: 1000; margin: 36px 0 0; letter-spacing: -1.3px }
-.projects-note, #noProjects p { color: var(--muted); font-size: 15px }
+#noProjects p { color: var(--muted); font-size: 15px }
 #projectGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(285px, 100%),1fr)); gap: 22px; margin-top: 28px }
 .project-card {
   position: relative; display: flex; flex-direction: column; text-align: left; border-radius: 22px;
@@ -133,7 +144,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   display: grid; grid-template-columns: 88px var(--library-width) minmax(0,1fr) clamp(315px,25vw,365px);
   grid-template-rows: minmax(0,1fr); flex: 1; min-height: 0; background: white;
 }
-.category-rail { border-right: 1px solid var(--line); padding: 14px 4px; overflow: auto; scrollbar-width: none }
+.category-rail { border-right: 1px solid var(--line); padding: 12px 2px; overflow: auto; scrollbar-width: none }
+.category-button[data-category="normalization"] { font-size: 11px }
 .category-button { width: 100%; padding: 11px 0; display: grid; justify-items: center; gap: 6px; font-size: 11.5px; border-radius: 14px }
 .category-button:hover { background: #faf7fc }
 .category-dot { width: 36px; height: 36px; display: grid; place-items: center; background: var(--dot); border-radius: 14px; transition: transform .15s }
@@ -220,7 +232,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .grabbing, .grabbing * { cursor: grabbing !important; user-select: none }
 .drag-ghost { position: fixed; z-index: 70; opacity: .85; filter: drop-shadow(0 5px 6px #34294835) }
 .drag-ghost .piece { pointer-events: none }
-.drag-ghost.snapped { opacity: 1 }
+.stack .snap-preview { visibility: hidden; pointer-events: none }
+.snap-preview > .outline {
+  visibility: visible; fill: #dedde4; stroke: #c4c2cc; opacity: .78;
+}
+.snap-preview > .outline path { pointer-events: none }
 .drag-ghost.deleting { opacity: .32 }
 .delete-hover .category-rail, .delete-hover .library-panel, #mobileLibraryButton.delete-ready {
   background: #fff1f4; color: #a53050;
@@ -229,7 +245,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .delete-hover .block-list, .delete-hover .library-hint, .delete-hover .search-box { opacity: .3 }
 #mobileLibraryButton:not(.delete-ready) .trash-icon, #mobileLibraryButton.delete-ready svg:first-child { display: none }
 #mobileLibraryButton.delete-hover { background: #b43654; color: white }
-.snap-target > .outline, .snapped .outline { stroke: var(--violet); stroke-width: 3; filter: drop-shadow(0 0 4px #9871de88) }
 
 /* The bottom arm follows the last layer, with space for an empty pocket. */
 .stack:has(.control-block)::after { content: ""; height: 28px }
@@ -242,7 +257,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .control-title strong { font-weight: 950 }
 .control-title .add-block { padding: 0; flex: 1 }
 .control-fields { display: grid; grid-template-columns: .72fr 1fr 1.15fr; gap: 7px }
-.control-fields label, #testFields label { display: grid; min-width: 0; gap: 3px; font-size: 12px }
+.setting-field, #testFields label { display: grid; min-width: 0; gap: 3px; font-size: 12px }
+.setting-field > span { display: flex; align-items: center; gap: 4px }
+.setting-field .setting-help { width: 15px; height: 15px; font-size: 11px; line-height: 1 }
 .control-block :is(input,select), #testFields :is(input,select) {
   width: 100%; padding: 5px 6px; border-radius: 8px; font-weight: 800; background: #fffdf6e0;
   border: 1.5px solid #73432666; font-size: 14px;
@@ -250,8 +267,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .control-block input { appearance: textfield }
 .control-block input::-webkit-inner-spin-button { appearance: none }
 .palette-block.control-block { width: 232px; padding: 14px 9px 9px; margin-bottom: 82px; gap: 6px }
-.palette-block .control-fields { gap: 4px; grid-template-columns: .65fr 1fr 1.14fr }
-.palette-block .control-fields label { font-size: 10px; letter-spacing: -.15px }
+.palette-block .control-fields { gap: 4px; grid-template-columns: .8fr 1fr 1.12fr }
+.palette-block .setting-field { font-size: 10px; letter-spacing: -.15px }
 .palette-block.control-block :is(input,select) { padding: 4px 2px; font-size: 11px; border-radius: 6px }
 
 /* Dataset pieces fit into the rounded socket in the orange control. */
@@ -341,8 +358,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .secondary-action:hover:not(:disabled) { background: var(--mist) }
 
 /* Overlays */
-#clearDialog, #projectDialog { width: min(390px, 92vw); padding: 25px; color: var(--ink); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 16px 56px #37264124 }
-#clearDialog::backdrop, #projectDialog::backdrop { background: #382d4866 }
+#signupPreview, #leaveDialog, #logoutDialog, #clearDialog, #projectDialog { width: min(390px, 92vw); padding: 25px; color: var(--ink); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 16px 56px #37264124 }
+#signupPreview::backdrop, #leaveDialog::backdrop, #logoutDialog::backdrop, #clearDialog::backdrop, #projectDialog::backdrop { background: #382d4866 }
 #clearWarning, #deleteWarning, #renameLabel { margin: 9px 0 23px; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere }
 #renameLabel { display: block; font-size: 13px }
 #renameInput { display: block; margin-top: 6px; padding: 10px; border: 1px solid #d8cfe4; border-radius: 10px; color: var(--ink); width: 100%; font-size: 16px }
@@ -356,12 +373,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 80; color: white; background: var(--ink); padding: 10px 18px; border-radius: 14px }
 .toast.show { opacity: 1 }
 .help-popover { display: none; position: fixed; z-index: 90; width: min(295px,calc(100vw - 24px)); padding: 17px; border-radius: 16px; background: white; border: 1px solid var(--line); box-shadow: 0 7px 24px #3c285823; font-size: 14px; overflow-wrap: anywhere }
-.help-popover.active { display: block }
+.help-popover.active { display: block; max-height: calc(100dvh - 24px); overflow: auto }
+.help-popover p { margin-top: 8px }
 .help-popover strong { display: block; color: var(--violet); margin-bottom: 5px }
 .help-popover code { font-size: 13px; background: var(--mist) }
 
-@media (min-width: 1171px) and (max-height: 820px) {
-  .category-rail:has([data-category="pooling"]) .category-button { padding-block: 7px }
+@media (min-width: 1171px) and (max-height: 850px) {
+  .category-rail:has([data-category="pooling"]) .category-button { padding-block: clamp(3px, 5.5vh - 34px, 10px) }
 }
 @media (max-height: 820px) {
   .panel-heading { padding-top: 12px }
@@ -383,7 +401,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   .library-panel { padding-top: 10px; border-right: none }
   .category-rail { display: flex; justify-content: space-evenly; padding: 10px 4px 0; flex-shrink: 0; border: none }
   .category-button { width: auto; padding: 3px 1px; font-size: 0; gap: 0 }
+  .category-button[data-category="normalization"] { font-size: 0 }
   .category-dot { width: 31px; height: 31px }
+  .category-rail:has([data-category="pooling"]) .category-dot { width: 28px; height: 28px; border-radius: 11px }
   .workspace-toolbar { padding-inline: 12px }
   .tool-button { font-size: 0; gap: 0 }
 }
@@ -431,7 +451,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   .lab-toggle { padding: 8px; font-size: 12px }
   .icon-button { padding: 7px }
   .profile-button { width: 33px; height: 33px }
-  #taskModal .profile-button { top: 14px; right: 14px }
+  #taskModal .account-actions { top: 14px; right: 14px }
   .projects-content { padding: 18px 20px 44px }
 }
 @media (max-width: 410px) {
@@ -455,3 +475,107 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
   * { transition: none !important }
   .mascot * { animation: none }
 }
+
+/* Keep the workspace mounted so returning preserves its pan and zoom. */
+.app-shell[inert], body:has(#accountPage:not([hidden])) :is(.app-shell, #taskModal) { visibility: hidden }
+#accountPage {
+  position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto;
+  padding: 20px clamp(18px, 4vw, 48px) 56px; background: var(--paper);
+}
+#accountCancel { align-self: flex-start; font-size: 15px }
+#accountPage #accountForm {
+  margin: auto; width: min(100%, 380px); gap: 18px; font-size: 15px;
+  padding: 24px 0;
+}
+@media (max-height: 780px) {
+  #accountPage { padding-block: 12px 20px }
+  #accountPage #accountForm { padding-block: 10px; gap: 14px }
+}
+#accountForm .brand { justify-self: center; gap: 10px; font-size: 26px }
+#accountForm .brand img { width: 48px }
+#accountTitle { text-align: center; font-size: clamp(30px, 5vw, 38px); line-height: 1.16; font-weight: 1000; letter-spacing: -1.2px }
+#accountPage #accountForm input { background: white; padding: 12px 14px; font-size: 16px; border-radius: 13px }
+#accountPage #accountForm label { gap: 7px }
+#accountForm :is(#usernameStep, #passwordLabel) { margin-top: 16px }
+#accountForm #detailsStep { gap: 16px }
+#accountPage #forgotPassword { display: block; margin-left: auto; font-size: 14px }
+#accountSubmit { height: 48px; font-size: 16px }
+#accountSwitch { justify-self: center; padding: 6px 12px }
+#accountForm button:not(.primary-action):hover { text-decoration: underline }
+#logoutNote, #logoutError { margin: 12px 0 20px; overflow-wrap: anywhere }
+#logoutError { color: #a53050 }
+
+.join-button, .account-button { text-decoration: none; font-weight: 800; touch-action: manipulation; padding: 8px 14px; border-radius: 12px; color: var(--violet); background: var(--mist); font-size: 14px; white-space: nowrap }
+.account-button:hover { background: #e7dcff }
+.account-actions { position: relative; z-index: 2; display: flex; gap: 8px; align-items: center; flex: none }
+.join-button { background: var(--violet); color: white }
+.join-button:hover { background: #5c3d95 }
+@media (max-width: 900px) {
+  .topbar .account-actions { gap: 4px }
+  .topbar .account-actions > :is(button,a) { font-size: 12px; padding: 8px }
+  #newProjectButton { font-size: 0; padding: 7px; gap: 0 }
+}
+@media (max-width: 790px) {
+  .topbar .brand { font-size: 0; gap: 0 }
+}
+@media (max-width: 445px) {
+  .topbar { padding-inline: 6px; gap: 3px }
+  .topbar-actions { gap: 2px }
+  .topbar .account-actions > :is(button,a) { padding-inline: 6px }
+  .topbar .icon-button, #newProjectButton { padding-inline: 4px }
+  .lab-toggle { width: 44px; padding: 3px; line-height: 1.1 }
+}
+.account-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px }
+#previewForm, #accountForm { display: grid; gap: 14px; font-size: 14px }
+#accountNote, #accountForm small { color: var(--muted) }
+#accountForm label { display: grid; font-weight: 800; gap: 5px }
+#accountForm label + small { display: block; margin-top: 4px }
+#accountForm small + label { margin-top: 12px }
+#previewForm input, #accountForm input { width: 100%; border: 1px solid #ded7e7; border-radius: 11px; padding: 10px 12px; background: #fcfafd }
+#accountError { color: #a53050 }
+#accountSwitch { color: var(--violet) }
+@media (max-width: 720px) {
+  #taskModal .account-actions > :is(button,a) { height: 33px; padding-block: 5px }
+  #taskModal { padding-top: 62px }
+}
+
+#leaveDialog[open] { display: grid; gap: 14px; font-size: 14px }
+#leaveDialog p { line-height: 1.5; color: var(--muted) }
+#chooserBack { position: absolute; left: 14px; top: 14px; z-index: 2 }
+#editorBack { flex-shrink: 0; margin-right: -12px }
+@media (max-width: 900px) { #editorBack { margin-right: 0; padding: 2px; width: 24px } }
+#forgotPassword { margin-top: 10px; color: var(--violet); font-size: 13px }
+#savedState { text-align: left; white-space: nowrap }
+#savedState:enabled { color: var(--violet); text-decoration: underline; text-underline-offset: 2px }
+#savedState:disabled { opacity: 1 }
+
+.profile-name { font-weight: 850; color: var(--violet); padding: 8px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+#signupProgress { display: flex; align-items: center; gap: 14px }
+#signupProgress small { color: var(--violet); font-weight: 850 }
+#signupBar { appearance: none; flex: 1; width: 0; height: 6px; border: 0; border-radius: 6px; overflow: hidden; background: var(--mist) }
+#signupBar::-webkit-progress-bar { background: var(--mist) }
+#signupBar::-webkit-progress-value { background: var(--violet); border-radius: 6px }
+#signupBar::-moz-progress-bar { background: var(--violet) }
+#accountNote { overflow-wrap: anywhere }
+
+#previewForm .account-row, #newSample { color: var(--violet) }
+#previewNote, #sampleCode { color: var(--muted) }
+#previewEntry { display: grid; gap: 8px }
+#previewForm #previewCode { font-size: 24px; letter-spacing: .35em; padding-left: .7em; text-align: center }
+#previewError { color: #a53050 }
+
+#detailsStep { display: grid }
+#detailsStep input { min-width: 0 }
+
+#parentOptions, #codeStep { display: grid; gap: 14px }
+#codeStep input { letter-spacing: .3em; font-size: 20px; text-align: center }
+#resendCode, #parentLogin { color: var(--violet); font-weight: 850 }
+#permissionPage { height: 100%; display: flex; flex-direction: column; gap: 18px; overflow: auto; padding: 20px 22px 48px; background: var(--paper) }
+#permissionHome { align-self: flex-start; text-decoration: none }
+#permissionPage section { margin: auto; width: min(100%, 480px); text-align: center; font-size: 16px }
+#permissionTitle { font-size: clamp(28px, 5vw, 36px); letter-spacing: -1px; font-weight: 1000; margin-top: 14px }
+#permissionStatus { overflow-wrap: anywhere; margin: 8px 0 18px }
+#permissionReview { display: grid; gap: 12px; text-align: left; font-size: 15px }
+.permission-notice { display: grid; gap: 10px; padding: 20px; border-radius: 19px; background: var(--mist) }
+.permission-notice h2, #permissionHome { color: var(--violet) }
+#permissionError { margin: 14px 0; color: #a53050 }

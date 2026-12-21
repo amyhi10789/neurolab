@@ -11,22 +11,24 @@ const icons = {
   convolution: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="m11 7 6 6M17 9v4h-4"/></svg>',
   activation: '<svg viewBox="0 0 24 24"><path d="M3 17h7l4-10h7"/><circle cx="14" cy="7" r="1.5"/></svg>',
   pooling: '<svg viewBox="0 0 24 24"><path d="m4 5 8-3 8 3-8 3-8-3Z"/><path d="m4 10 8 3 8-3M4 15l8 3 8-3M4 5v10M20 5v10"/></svg>',
+  dropout: '<svg viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 11v2m6-8h2m6 6v2m-8 6h2" opacity=".45"/></svg>',
   normalization: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h8M16 17h4"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg>'
 };
 
 const categoryMeta = {
-  datasets: { label: 'Datasets', color: '#ace6ed', icon: icons.datasets },
-  control: { label: 'Control', color: '#ffcf9d', icon: icons.control },
   events: { label: 'Events', color: '#ffe887', icon: icons.events },
+  control: { label: 'Control', color: '#ffcf9d', icon: icons.control },
+  datasets: { label: 'Datasets', color: '#ace6ed', icon: icons.datasets },
   basic: { label: 'Basic layers', color: '#ffbccc', icon: icons.basic },
-  convolution: { label: 'Convolution', color: '#ffaca5', icon: icons.convolution },
+  convolution: { label: 'Convolution', color: '#ffaca5', icon: icons.convolution, imageOnly: true },
   activation: { label: 'Activations', color: '#dac3ff', icon: icons.activation },
-  pooling: { label: 'Pooling', color: '#bcdcff', icon: icons.pooling },
-  normalization: { label: 'Normalization & dropout', color: '#aee8d9', icon: icons.normalization }
+  pooling: { label: 'Pooling', color: '#bcdcff', icon: icons.pooling, imageOnly: true },
+  normalization: { label: 'Normalization', color: '#aee8d9', icon: icons.normalization },
+  dropout: { label: 'Dropout', color: '#f7c8e9', icon: icons.dropout }
 };
 
 const blockCatalog = {
-  control: { name: 'Train model with', category: 'control', signature: 'Train model with dataset, epochs, learning rate, optimizer', summary: 'Wrap your layers in this block.', help: 'Snap this block under a Train event. Drag a block from Datasets into the blank slot, then snap layers into the opening below. Each epoch is one pass through the examples. Learning rate sets the step size. The optimizer updates the weights. Training runs on the NeuroLab server with PyTorch.' },
+  control: { name: 'Train model with', category: 'control', signature: 'Train model with dataset, rounds, step size, optimizer', summary: 'Wrap your layers in this block.', help: 'Snap this block under a Train event. Drag a block from Datasets into the blank slot, then snap layers into the opening below. Each round is one pass through the examples. Step size controls how much the model changes as it learns. The optimizer decides how to update the weights.' },
   train: { name: 'when Train clicked', signature: 'when Train clicked', category: 'events', summary: 'Marks where training starts.', help: 'Snap your layers into one stack with this event at the top. The Train label shows which event starts the stack. Press <strong>Train model</strong> in the Training lab to run it.' },
   linear: { name: 'nn.Linear', signature: 'nn.Linear(in_features, out_features)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces.', params: [{ key: 'in_features', label: 'in_features', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out_features', value: 16, type: 'number', min: 1 }] },
   identity: { name: 'nn.Identity', signature: 'nn.Identity()', category: 'basic', summary: 'Passes data through without changing it.', help: 'An Identity layer returns its input unchanged. It is useful as a placeholder while you experiment with different model shapes.', params: [] },
@@ -47,30 +49,28 @@ const blockCatalog = {
   batchnorm1d: { name: 'nn.BatchNorm1d', signature: 'nn.BatchNorm1d(features)', category: 'normalization', summary: 'Stabilizes batches of feature vectors.', help: 'BatchNorm1d normalizes each feature using statistics from the current mini-batch. <code>num_features</code> should match the feature count.', params: [{ key: 'num_features', label: 'features', value: 16, type: 'number', min: 1 }] },
   batchnorm2d: { name: 'nn.BatchNorm2d', signature: 'nn.BatchNorm2d(features)', category: 'normalization', imageOnly: true, summary: 'Stabilizes batches of image feature maps.', help: 'BatchNorm2d normalizes each image channel using mini-batch statistics. <code>num_features</code> should equal the number of channels.', params: [{ key: 'num_features', label: 'features', value: 16, type: 'number', min: 1 }] },
   layernorm: { name: 'nn.LayerNorm', signature: 'nn.LayerNorm(shape)', category: 'normalization', summary: 'Normalizes features within each example.', help: 'LayerNorm normalizes each example independently across the shape you provide. It also works well with small batches.', params: [{ key: 'normalized_shape', label: 'shape', value: 16, type: 'number', min: 1 }] },
-  dropout: { name: 'nn.Dropout', signature: 'nn.Dropout(p)', category: 'normalization', summary: 'Randomly hides values during training to reduce memorization.', help: 'Dropout randomly sets a fraction <code>p</code> of values to zero during training. It is automatically disabled during testing.', params: [{ key: 'p', label: 'p', value: 0.2, type: 'number', min: 0, max: 0.95, step: 0.05 }] },
-  dropout2d: { name: 'nn.Dropout2d', signature: 'nn.Dropout2d(p)', category: 'normalization', imageOnly: true, summary: 'Randomly hides whole image channels during training.', help: 'Dropout2d removes complete feature maps instead of individual pixels, which is often more effective in convolutional networks.', params: [{ key: 'p', label: 'p', value: 0.2, type: 'number', min: 0, max: 0.95, step: 0.05 }] }
+  dropout: { name: 'nn.Dropout', signature: 'nn.Dropout(p)', category: 'dropout', summary: 'Randomly hides values during training to reduce memorization.', help: 'Dropout randomly sets a fraction <code>p</code> of values to zero during training. It is automatically disabled during testing.', params: [{ key: 'p', label: 'p', value: 0.2, type: 'number', min: 0, max: 0.95, step: 0.05 }] },
+  dropout2d: { name: 'nn.Dropout2d', signature: 'nn.Dropout2d(p)', category: 'dropout', imageOnly: true, summary: 'Randomly hides whole image channels during training.', help: 'Dropout2d removes complete feature maps instead of individual pixels, which is often more effective in convolutional networks.', params: [{ key: 'p', label: 'p', value: 0.2, type: 'number', min: 0, max: 0.95, step: 0.05 }] }
 };
 
 const tasks = {
   classification: {
-    name: 'Numerical classification', icon: icons.numerical, color: '#ffc5d4', description: 'Pick a category from data, like a penguin’s species.', resultLabel: 'Accuracy', chartLabel: 'Accuracy', categories: ['basic', 'activation', 'normalization'],
+    name: 'Numerical classification', icon: icons.numerical, color: '#ffc5d4', description: 'Pick a category from data, like a penguin’s species.', resultLabel: 'Accuracy', chartLabel: 'Accuracy',
     datasets: [
       { id: 'iris', name: 'Iris Flowers', description: 'Use the length and width of petals and sepals to identify one of three iris species.', inputs: 4, outputs: 3 },
       { id: 'penguins', name: 'Palmer Penguins', description: 'Use bill length, bill depth, flipper length and body mass to predict which of three species a penguin belongs to.', inputs: 4, outputs: 3 },
-      { id: 'cancer', name: 'Breast Cancer Wisconsin', description: 'Use measurements of cell nuclei, such as their size and texture, to classify a sample as benign or malignant.', inputs: 30, outputs: 2 },
       { id: 'titanic', name: 'Titanic Survival', description: 'Use passenger details such as age, ticket class and fare to predict whether a passenger survived the Titanic sinking.', inputs: 7, outputs: 2 }
     ]
   },
   regression: {
-    name: 'Numerical regression', icon: icons.regression, color: '#e0ceff', description: 'Predict a number, like the price of a house given information.', resultLabel: 'R² score', chartLabel: 'R² score', categories: ['basic', 'activation', 'normalization'],
+    name: 'Numerical regression', icon: icons.regression, color: '#e0ceff', description: 'Predict a number, like the price of a house given information.', resultLabel: 'R² score', chartLabel: 'R² score',
     datasets: [
       { id: 'housing', name: 'California Housing', description: 'Use neighborhood information such as income, house age and average room count to estimate the median home value in dollars.', inputs: 8, outputs: 1 },
-      { id: 'wine', name: 'Red Wine Quality', description: 'Use chemical measurements such as acidity, alcohol content and sulphates to estimate a red wine’s quality score out of 10.', inputs: 11, outputs: 1 },
       { id: 'students', name: 'Student Performance', description: 'Use study time, previous scores, sleep and practice tests to estimate a student’s performance score out of 100.', inputs: 5, outputs: 1 }
     ]
   },
   image: {
-    name: 'Image classification', icon: icons.image, color: '#bfeee1', description: 'Recognize what’s in a picture, like a handwritten digit.', resultLabel: 'Accuracy', chartLabel: 'Accuracy', categories: ['basic', 'convolution', 'activation', 'pooling', 'normalization'],
+    name: 'Image classification', icon: icons.image, color: '#bfeee1', description: 'Recognize what’s in a picture, like a handwritten digit.', resultLabel: 'Accuracy', chartLabel: 'Accuracy',
     datasets: [
       { id: 'mnist', name: 'MNIST Digits', description: 'Recognize a handwritten digit from 0 to 9. Each original picture is a 28 × 28 grid of grayscale pixels.', inputs: 1, outputs: 10 },
       { id: 'cifar10', name: 'CIFAR-10', description: 'Sort small color pictures into 10 categories such as cats, ships and airplanes. Each original picture has 32 × 32 pixels with red, green and blue channels.', inputs: 3, outputs: 10 }
@@ -109,14 +109,20 @@ function renderTaskOptions() {
     </button>`).join(''));
 }
 
-function showChooser() {
-  if (!$('.app-shell').inert) saveProject();
+function showChooser(restoring = false) {
+  const warn = restoring !== true && !account && !$('.app-shell').inert && state.projectId;
+  if (!$('.app-shell').inert && state.projectId) {
+    saveProject();
+  }
   toggleLab(false);
   $('#blockLibrary').classList.remove('open');
   $('#helpPopover').classList.remove('active');
   $('.app-shell').inert = true;
   $('#taskModal').classList.add('active');
+  if (restoring !== true) visitPage('');
+  $('#chooserBack').hidden = !history.state?.fromLab;
   updateResumeProject();
+  if (warn) $('#leaveDialog').showModal();
 }
 
 function updateResumeProject() {
@@ -161,10 +167,20 @@ function selectTask(taskKey, saved = null) {
   renderLibrary();
   renderWorkspace(state.view);
   $('.panel-scroll').scrollTop = 0;
+  visitPage(labRoute());
   saveProject();
 }
 
-const categories = () => ['events', 'control', 'datasets', ...tasks[state.task].categories];
+function availableBlock(block) {
+  return (state.task === 'image' || !(block.imageOnly || categoryMeta[block.category].imageOnly)) &&
+    (!block.classificationOnly || state.task !== 'regression');
+}
+
+function categories() {
+  const active = new Set(Object.values(blockCatalog).filter(availableBlock).map(block => block.category));
+  if (tasks[state.task].datasets.length) active.add('datasets');
+  return Object.keys(categoryMeta).filter(category => active.has(category));
+}
 const playIcon = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2l7 4-7 4Z"/></svg>';
 
 function renderCategories() {
@@ -194,8 +210,7 @@ function renderLibrary() {
         ${datasets.map(d => datasetHTML(d, true)).join('')}</section>`;
     }
     const blocks = Object.entries(blockCatalog).filter(([, block]) =>
-      block.category === category && (!block.imageOnly || state.task === 'image') &&
-      (!block.classificationOnly || state.task !== 'regression') &&
+      block.category === category && availableBlock(block) &&
       `${block.name} ${block.signature} ${block.summary} ${meta.label}`.toLowerCase().includes(query));
     if (!blocks.length) return '';
     return `<section id="group-${category}" style="--piece:${meta.color}">
@@ -234,11 +249,11 @@ function modelBlockHTML(block, index, blocks) {
   const menu = `<div class="layer-menu" hidden>
       ${!isLayer(block) ? '' : `<button type="button" data-move="-1" ${index && isLayer(blocks[index - 1]) ? '' : 'disabled'}>Move up</button>
       <button type="button" data-move="1" ${index === blocks.length - 1 ? 'disabled' : ''}>Move down</button>`}
-      <button type="button" data-duplicate="${block.id}">Duplicate</button>
-      <button type="button" data-remove="${block.id}">Delete</button>
+      <button type="button" data-duplicate="${escapeHTML(block.id)}">Duplicate</button>
+      <button type="button" data-remove="${escapeHTML(block.id)}">Delete</button>
     </div>`;
   if (block.type === 'control') return controlHTML(block, menu);
-  if (event) return `<div class="piece event-block" tabindex="0" data-block-id="${block.id}" style="--piece:${categoryMeta.events.color}">
+  if (event) return `<div class="piece event-block" tabindex="0" data-block-id="${escapeHTML(block.id)}" style="--piece:${categoryMeta.events.color}">
     ${outlineSVG('hat')}
     ${paletteLabel('train', blockCatalog.train)}
     <button class="help" type="button" data-block-help="train" aria-label="Explain the Train event">?</button>
@@ -261,7 +276,7 @@ function modelBlockHTML(block, index, blocks) {
       : `<input data-param="${param.key}" type="${param.type}" value="${escapeHTML(current)}" ${param.min !== undefined ? `min="${param.min}"` : ''} ${param.max !== undefined ? `max="${param.max}"` : ''} ${param.step !== undefined ? `step="${param.step}"` : ''}>`;
     return `<label class="parameter" title="${param.key}">${param.label} ${input}</label>`;
   }).join('');
-  return `<div class="piece model-block" tabindex="0" data-block-id="${block.id}" style="--piece:${categoryMeta[item.category].color}">
+  return `<div class="piece model-block" tabindex="0" data-block-id="${escapeHTML(block.id)}" style="--piece:${categoryMeta[item.category].color}">
     ${outlineSVG()}
     <div class="block-content">
       <strong>${item.name}${parameters ? '' : '()'}</strong>${parameters}
@@ -297,6 +312,7 @@ function showHelp(target, title, body) {
   const popover = $('#helpPopover');
   popover.innerHTML = `<strong>${title}</strong>${body}`;
   popover.classList.add('active');
+  popover.scrollTop = 0;
   const rect = target.getBoundingClientRect();
   const maxLeft = window.innerWidth - popover.offsetWidth - 12;
   const left = Math.max(12, Math.min(rect.left - 110, maxLeft));
@@ -359,7 +375,7 @@ function drawChart(metricName, limit) {
     <polygon points="${area}" fill="url(#chartFill)" stroke="none"/>
     <polyline points="${points}" fill="none" stroke="#4c6fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="${x(data.length - 1)}" cy="${y(data[data.length - 1])}" r="4" fill="#fff" stroke="#4c6fff" stroke-width="2.5"/>
-    <text x="${padX}" y="169" fill="#8d96aa" font-size="8" stroke="none">epoch 1</text><text x="310" y="169" fill="#8d96aa" font-size="8" stroke="none">${trainingSettings().epochs}</text>`;
+    <text x="${padX}" y="169" fill="#8d96aa" font-size="8" stroke="none">Round 1</text><text x="310" y="169" fill="#8d96aa" font-size="8" stroke="none">${trainingSettings().epochs}</text>`;
 }
 
 
@@ -382,6 +398,11 @@ function bindEvents() {
     if (button) selectTask(button.dataset.task);
   });
   bindProjectEvents();
+  $('#editorBack').onclick = () => goBack(() => {
+    visitPage('', true);
+    showChooser(true);
+  });
+  $('#chooserBack').onclick = () => history.back();
   $('.app-shell .brand').addEventListener('click', event => { event.preventDefault(); showChooser(); });
   $('#categoryRail').addEventListener('click', event => {
     const button = event.target.closest('[data-category]');
@@ -533,9 +554,8 @@ function bindEvents() {
     $('#blockLibrary').classList.toggle('open');
   });
   $('#closeLibraryButton').addEventListener('click', () => $('#blockLibrary').classList.remove('open'));
-  $('#tourButton').addEventListener('click', () => showToast('Snap Control under Events. Drag a dataset into the blank slot and layers into the opening.'));
   document.addEventListener('keydown', event => {
-    if (dialog.open || $('#projectsPage').open) return;
+    if ($('dialog[open]') || !$('#accountPage').hidden) return;
     if (event.key === 'Escape') {
       toggleLab(false);
       $('.layer-menu:not([hidden])')?.parentElement.focus();
@@ -547,11 +567,16 @@ function bindEvents() {
   });
 }
 
-function init() {
+async function init() {
+  if (location.search === '?parent=1') {
+    $('.app-shell').hidden = $('#taskModal').hidden = true;
+    return initPermissionPage();
+  }
   renderTaskOptions();
+  initProfileMenus();
   bindEvents();
-  loadProjects();
-  showChooser();
+  showChooser(true);
+  await initAccounts();
 }
 
 init();

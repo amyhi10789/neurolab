@@ -28,32 +28,64 @@ function placeDataset(id, target, source = null) {
   commitWorkspace();
 }
 
+const optimizerHelp = {
+  Adam: 'Remembers which way each weight has been moving and adjusts its step size. A good first choice.',
+  AdamW: 'Works like Adam and also nudges weights toward zero. This can help the model learn patterns instead of memorizing examples.',
+  SGD: 'Uses the latest group of examples to decide which way to move. Try changing the step size to see how it affects training.',
+  RMSprop: 'Adjusts each step based on how steep the slope has been lately. On steep slopes, it slows down to avoid going too far.'
+};
+
 function controlHTML(settings, menu = '') {
   const palette = !menu;
   const dataset = findDataset(settings.dataset);
-  const optimizers = ['Adam', 'AdamW', 'SGD', 'RMSprop'].map(name =>
+  const optimizers = Object.keys(optimizerHelp).map(name =>
     `<option ${name === settings.optimizer ? 'selected' : ''}>${name}</option>`).join('');
   return `<div class="piece control-block ${palette ? 'palette-block' : ''}" style="--piece:${categoryMeta.control.color}"
-    ${palette ? 'data-block-type="control"' : `tabindex="0" data-block-id="${settings.id}"`}>
+    ${palette ? 'data-block-type="control"' : `tabindex="0" data-block-id="${escapeHTML(settings.id)}"`}>
     ${outlineSVG('control')}
     <div class="control-title">
       ${palette ? '<button type="button" class="add-block" data-add-block="control" aria-label="Add Train model with">Train model with</button>' : '<strong>Train model with</strong>'}
       <button type="button" class="help" ${palette ? 'data-palette-help' : 'data-block-help'}="control" aria-label="Explain training controls">?</button>
     </div>
-    <div class="dataset-slot" ${palette ? '' : `data-control-id="${settings.id}"`}>
+    <div class="dataset-slot" ${palette ? '' : `data-control-id="${escapeHTML(settings.id)}"`}>
       ${dataset ? datasetHTML(dataset) : palette ? '' :
         '<button type="button" class="empty-slot" aria-label="Choose a dataset" title="Drag a dataset here or click to browse datasets"></button>'}
     </div>
     <div class="control-fields">
-      <label>Epochs<input data-setting="epochs" type="number" min="1" max="500" step="1" required value="${settings.epochs}"></label>
-      <label>Learning rate<input data-setting="learning_rate" type="number" min="0.00001" max="1" step="any" required value="${settings.learning_rate}"></label>
-      <label>Optimizer<select data-setting="optimizer">${optimizers}</select></label>
+      <div class="setting-field">
+        <span>Rounds <button type="button" class="help setting-help" data-explain="rounds" aria-label="Explain rounds">?</button></span>
+        <input aria-label="Rounds" data-setting="epochs" type="number" min="1" max="500" step="1" required value="${escapeHTML(settings.epochs)}">
+      </div>
+      <div class="setting-field">
+        <span>Step size <button type="button" class="help setting-help" data-explain="step" aria-label="Explain step size">?</button></span>
+        <input aria-label="Step size" data-setting="learning_rate" type="number" min="0.00001" max="1" step="any" required value="${escapeHTML(settings.learning_rate)}">
+      </div>
+      <div class="setting-field">
+        <span>Optimizer <button type="button" class="help setting-help" data-explain="optimizer" aria-label="Explain optimizers">?</button></span>
+        <select aria-label="Optimizer" data-setting="optimizer">${optimizers}</select>
+      </div>
     </div>
     ${menu}
   </div>`;
 }
 
 function bindTraining() {
+  $('#blockLibrary').addEventListener('click', explainSetting);
+  $('#networkColumn').addEventListener('click', explainSetting);
+  function explainSetting(event) {
+    const button = event.target.closest('.setting-help');
+    if (!button) return;
+    if (button.dataset.explain === 'rounds') {
+      return showHelp(button, 'Rounds', 'One round means practicing with every training example once.<p>More rounds give the model more time to learn. Too many can make it memorize the examples and do worse on new ones.</p><p>Try 5 rounds, then 20. Which works better on the test?</p>');
+    }
+    if (button.dataset.explain === 'step') {
+      return showHelp(button, 'Step size', 'Step size controls how much the model changes after each group of examples.<p>Bigger steps can help it learn faster, but it might jump past a good answer. Smaller steps are more careful and may need more rounds.</p><p>Start at 0.001. If the loss jumps around, try 0.0005.</p>');
+    }
+    const selected = button.closest('.setting-field').querySelector('select').value;
+    const entries = Object.entries(optimizerHelp).map(([name, description]) =>
+      `<p><b>${name}${name === selected ? ' (selected)' : ''}</b> — ${description}</p>`).join('');
+    showHelp(button, 'Optimizers', 'An optimizer changes the weights in your model to help reduce errors.' + entries);
+  }
   function updateSetting(event) {
     const field = event.target.closest('[data-setting]');
     if (!field) return;
@@ -125,7 +157,7 @@ function showSetupHint() {
 // ---- Backend connection ---------------------------------------------------
 // Start the server with:  uvicorn server:app --port 8000
 // To use another address, set window.NEUROLAB_API before this script loads.
-const API = window.NEUROLAB_API || (location.port === '4173' ? 'http://localhost:8000' : location.origin);
+const API = window.NEUROLAB_API || (location.port === '4173' ? `${location.protocol}//${location.hostname}:8000` : location.origin);
 
 class BackendError extends Error {}   // a problem the student can fix (bad shapes, NaN loss…)
 
@@ -175,7 +207,7 @@ function showEpoch(event) {
   $('#primaryMetric').textContent = state.task === 'regression'
     ? event.val_metric.toFixed(2) : `${Math.round(event.val_metric * 100)}%`;
   $('#lossMetric').textContent = event.val_loss.toFixed(3);
-  $('#trainButton span').textContent = `Training… ${event.epoch}/${event.epochs}`;
+  $('#trainButton span').textContent = `Round ${event.epoch}/${event.epochs}`;
 }
 
 function finishTraining(event) {

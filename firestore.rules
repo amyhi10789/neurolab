@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/projects/{projectId} {
+      function ownsProject() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+      allow read, delete: if ownsProject();
+      allow create, update: if ownsProject()
+        && request.resource.data.keys().hasOnly(['project'])
+        && request.resource.data.project is string
+        && request.resource.data.project.size() <= 900000;
+    }
+  }
+}

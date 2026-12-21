@@ -6,13 +6,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=pytorch1" />
+  <link rel="stylesheet" href="styles.css?v=history3" />
+  <meta name="referrer" content="no-referrer" />
   <link rel="icon" href="brain.svg" />
 </head>
 
 <body>
+  <main id="permissionPage" aria-labelledby="permissionTitle" hidden>
+    <a href="/" id="permissionHome" class="ghost-button">← Back to NeuroLab</a>
+    <section>
+      <div class="brand"><img src="brain.svg" alt="">NeuroLab</div>
+      <h1 id="permissionTitle">Parent permission</h1>
+      <p id="permissionStatus" role="status">Opening the request…</p>
+      <div id="permissionReview" hidden>
+        <div class="permission-notice">
+          <h2>What are you approving?</h2>
+          <p>Your child can build and test models, then save private projects. They can also use NeuroLab as a guest
+            without saving.</p>
+          <p>Firebase handles their email, username and sign-in. Firestore stores project names, blocks, settings and
+            layouts. NeuroLab processes training settings and test inputs.</p>
+          <p>Gmail delivers these emails. Reply to the request to review or delete information, or withdraw permission.
+          </p>
+        </div>
+        <p>By approving, I confirm I’m this child’s parent or legal guardian and give permission for this use of their
+          information.</p>
+        <button class="primary-action" id="approveAccount" type="button">Approve account</button>
+        <button class="secondary-action" id="declineAccount" type="button">Decline</button>
+      </div>
+      <p role="alert" id="permissionError" hidden></p>
+    </section>
+  </main>
   <div class="app-shell" inert>
     <header class="topbar">
+      <button class="icon-button" id="editorBack" type="button" aria-label="Back" title="Back">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 12H4m7-7-7 7 7 7" />
+        </svg>
+      </button>
       <a class="brand" href="#" aria-label="NeuroLab home">
         <img src="brain.svg" alt="" />
         NeuroLab
@@ -27,7 +57,7 @@
         </button>
         <div class="project-title-wrap">
           <input id="projectTitle" value="Untitled network" aria-label="Project name" />
-          <span class="saved-state" id="savedState"><span></span> Saved locally</span>
+          <button class="saved-state" id="savedState" type="button">Log in to save</button>
         </div>
       </div>
 
@@ -40,13 +70,6 @@
             <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
           </svg>
         </button>
-        <button class="ghost-button hide-small" id="tourButton" type="button">
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="9" />
-            <path d="m10 9 5-2-2 5-5 2 2-5Z" />
-          </svg>
-          Quick tour
-        </button>
         <button class="icon-button" id="resetButton" type="button" aria-label="Reset workspace" title="Reset workspace">
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M4 4v6h6M20 20v-6h-6" />
@@ -55,12 +78,10 @@
         </button>
         <button class="lab-toggle" id="labToggle" type="button" aria-expanded="false" aria-controls="trainingLab">Train
           &amp; test</button>
-        <button class="profile-button" type="button" aria-label="My projects" title="My projects" aria-controls="projectsPage">
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 21v-1a8 6 0 0 1 16 0v1" />
-          </svg>
-        </button>
+        <div class="account-actions">
+          <a class="join-button" href="#/join">Join NeuroLab</a>
+          <a class="account-button" href="#/login">Log in</a>
+        </div>
       </div>
     </header>
 
@@ -111,23 +132,28 @@
           </div>
         </div>
 
-        <div class="canvas" id="canvas" tabindex="0" aria-label="Block canvas. Drag empty space to pan. Pinch to zoom at the pointer.">
+        <div class="canvas" id="canvas" tabindex="0"
+          aria-label="Block canvas. Drag empty space to pan. Pinch to zoom at the pointer.">
           <div id="canvasArea">
             <div id="networkColumn"></div>
           </div>
         </div>
         <div class="view-controls" role="group" aria-label="Workspace view">
           <button type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 12h14" />
+            </svg>
           </button>
           <button type="button" id="zoomReset" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
           <button type="button" id="zoomIn" aria-label="Zoom in" title="Zoom in">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 12h14M12 5v14" />
+            </svg>
           </button>
           <button type="button" id="centerWorkspace" aria-label="Center workspace" title="Center all blocks">
             <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3"/>
-              <circle cx="12" cy="12" r="3.5"/>
+              <path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3" />
+              <circle cx="12" cy="12" r="3.5" />
             </svg>
           </button>
         </div>
@@ -146,25 +172,27 @@
         <div class="panel-scroll">
           <section class="coach" aria-label="Model output">
             <svg class="mascot" viewBox="0 0 78 100" aria-hidden="true">
-              <ellipse class="shadow" cx="37" cy="93" rx="24" ry="4"/>
+              <ellipse class="shadow" cx="37" cy="93" rx="24" ry="4" />
               <g class="buddy">
-                <path fill="#455487" d="M22 63h30v24H40l-2-15h-2l-2 15H22Z"/>
-                <path fill="#565363" d="M22 85h12v7H17v-2q0-5 5-5Zm18 0h12q5 0 5 5v2H40Z"/>
-                <path stroke="#fff" stroke-width="1.6" d="M19 90h13m10 0h13"/>
+                <path fill="#455487" d="M22 63h30v24H40l-2-15h-2l-2 15H22Z" />
+                <path fill="#565363" d="M22 85h12v7H17v-2q0-5 5-5Zm18 0h12q5 0 5 5v2H40Z" />
+                <path stroke="#fff" stroke-width="1.6" d="M19 90h13m10 0h13" />
                 <g fill="#ffc799">
-                  <path d="M13 55h8v11a4 4 0 0 1-8 0Z"/>
+                  <path d="M13 55h8v11a4 4 0 0 1-8 0Z" />
                   <g class="wave">
-                    <path d="m53 51 8-4 2-6q0-4 3-3l1 2q4-3 5 1 2 6-4 11l-10 6Z"/>
+                    <path d="m53 51 8-4 2-6q0-4 3-3l1 2q4-3 5 1 2 6-4 11l-10 6Z" />
                   </g>
-                  <path fill="#fffdfa" d="M29 43h16q6 0 10 3l6-3 4 10-10 5-3-3v12H22V56l-2 4-10-3 5-9q3-5 14-5Z"/>
-                  <path d="M31 40h12v5q-6 8-12 0Z"/>
+                  <path fill="#fffdfa" d="M29 43h16q6 0 10 3l6-3 4 10-10 5-3-3v12H22V56l-2 4-10-3 5-9q3-5 14-5Z" />
+                  <path d="M31 40h12v5q-6 8-12 0Z" />
                 </g>
                 <g class="buddy-head">
-                  <path fill="#ffc799" d="M17 24V19Q17 6 37 6t20 13v5c8-2 8 10 0 10q-1 11-20 11T17 34c-8 0-8-12 0-10Z"/>
-                  <path fill="#453947" d="M17 26q-4-10 1-16l-4-1q6-6 16-6 13-4 21 4 10 3 6 19l-5-4-3-9q-5 6-15 7l3-6q-7 6-15 6l-2 6Z"/>
-                  <path class="buddy-eyes" d="M28 26v3m18-3v3" stroke-width="3.7"/>
-                  <path stroke="#ef8e80" stroke-width="3" d="M23 33h4m20 0h4"/>
-                  <path d="M33 34q4 5 8 0"/>
+                  <path fill="#ffc799"
+                    d="M17 24V19Q17 6 37 6t20 13v5c8-2 8 10 0 10q-1 11-20 11T17 34c-8 0-8-12 0-10Z" />
+                  <path fill="#453947"
+                    d="M17 26q-4-10 1-16l-4-1q6-6 16-6 13-4 21 4 10 3 6 19l-5-4-3-9q-5 6-15 7l3-6q-7 6-15 6l-2 6Z" />
+                  <path class="buddy-eyes" d="M28 26v3m18-3v3" stroke-width="3.7" />
+                  <path stroke="#ef8e80" stroke-width="3" d="M23 33h4m20 0h4" />
+                  <path d="M33 34q4 5 8 0" />
                 </g>
               </g>
             </svg>
@@ -188,7 +216,9 @@
             </div>
             <div class="chart-wrap" id="chartWrap">
               <div class="chart-placeholder" id="chartPlaceholder">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M6 8l5 6 4-3 5 5"/></svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 4v16h18M6 8l5 6 4-3 5 5" />
+                </svg>
                 <p>Train your model to see the graph.</p>
               </div>
               <svg class="results-chart" id="resultsChart" viewBox="0 0 360 175" role="img"
@@ -219,12 +249,11 @@
   </div>
 
   <div class="modal-backdrop active" id="taskModal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
-    <button class="profile-button" type="button" aria-label="My projects" title="My projects" aria-controls="projectsPage">
-      <svg aria-hidden="true" viewBox="0 0 24 24">
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 21v-1a8 6 0 0 1 16 0v1" />
-      </svg>
-    </button>
+    <button type="button" class="ghost-button" id="chooserBack" hidden>← Back</button>
+    <div class="account-actions">
+      <a class="join-button" href="#/join">Join NeuroLab</a>
+      <a class="account-button" href="#/login">Log in</a>
+    </div>
     <div class="task-modal">
       <div class="brand"><img src="brain.svg" alt="" /> NeuroLab</div>
       <h1 id="taskModalTitle">What will your model do?</h1>
@@ -234,20 +263,49 @@
     </div>
   </div>
 
+  <template id="profileTemplate">
+    <button hidden class="profile-button" type="button" aria-label="Profile" title="Profile" aria-expanded="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21v-1a8 6 0 0 1 16 0v1" />
+      </svg>
+    </button>
+    <div class="profile-menu" hidden>
+      <div class="profile-name" hidden></div>
+      <button type="button" class="my-projects" aria-controls="projectsPage">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+        </svg>
+        My projects
+      </button>
+      <button type="button" class="logout-button">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9" />
+        </svg>
+        Log out
+      </button>
+    </div>
+  </template>
+
   <dialog id="projectsPage" aria-labelledby="projectsTitle">
     <div class="projects-content">
       <header class="projects-header">
         <button type="button" class="ghost-button" id="projectsBack" autofocus>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 12H4m7-7-7 7 7 7" />
+          </svg>
           Back
         </button>
         <button type="button" class="ghost-button" id="projectsNew">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
           New project
         </button>
+        <div class="account-actions"></div>
       </header>
       <h1 id="projectsTitle">My projects</h1>
-      <p class="projects-note">Saved in this browser</p>
+
       <div id="projectGrid"></div>
       <div id="noProjects" hidden>
         <img src="brain.svg" alt="" width="70" />
@@ -257,6 +315,110 @@
     </div>
   </dialog>
 
+  <dialog id="leaveDialog" aria-labelledby="leaveTitle">
+    <h2 id="leaveTitle">Save your project?</h2>
+    <p>You're working as a guest. Log in or create an account to save.</p>
+    <button type="button" class="primary-action" id="leaveLogin">Log in to save</button>
+    <button type="button" class="secondary-action" id="leaveSignup">Create account</button>
+  </dialog>
+
+  <dialog id="signupPreview" aria-labelledby="previewTitle">
+    <form id="previewForm" autocomplete="off">
+      <div class="account-row">
+        <strong>Preview only</strong>
+        <button type="button" id="exitPreview">Close</button>
+      </div>
+      <h2 id="previewTitle" tabindex="-1"></h2>
+      <p id="previewNote"></p>
+      <div id="previewEntry" hidden>
+        <label for="previewCode">6-digit code</label>
+        <input id="previewCode" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required disabled
+          autocomplete="off">
+        <small id="sampleCode"></small>
+        <button type="button" id="newSample">Get another sample code</button>
+      </div>
+      <p id="previewError" role="alert" hidden></p>
+      <button class="primary-action" id="previewNext" type="submit"></button>
+      <button type="button" id="previewBack">Back</button>
+    </form>
+  </dialog>
+
+  <main id="accountPage" aria-labelledby="accountTitle" hidden>
+    <button type="button" id="accountCancel" class="ghost-button">
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M20 12H4m7-7-7 7 7 7" />
+      </svg>
+      Back
+    </button>
+    <form id="accountForm">
+      <div class="brand"><img src="brain.svg" alt="">NeuroLab</div>
+      <h1 id="accountTitle">Log in</h1>
+      <div id="signupProgress" hidden>
+        <small id="signupStep"></small>
+        <progress id="signupBar" aria-label="Account setup"></progress>
+      </div>
+      <p id="accountNote" role="status"></p>
+      <div id="parentOptions" hidden>
+        <label>Parent or guardian email
+          <input name="guardian" type="email" required disabled maxlength="254" autocomplete="off" autocapitalize="none"
+            spellcheck="false">
+        </label>
+        <button id="parentLogin" type="button">Log in</button>
+      </div>
+      <div id="credentials">
+        <label>Email
+          <input name="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false">
+        </label>
+        <small id="usernameHint">A verification code will be sent to this email.</small>
+        <div id="usernameStep" hidden>
+          <label>Username
+            <input name="username" type="text" required disabled maxlength="20" minlength="3"
+              pattern="[A-Za-z0-9_]{3,20}" autocomplete="nickname" autocapitalize="none" spellcheck="false"
+              placeholder="ex. codingmaster123" aria-describedby="usernameHint">
+          </label>
+          <small id="usernameHint">Use 3–20 letters, numbers or underscores.</small>
+        </div>
+        <label id="passwordLabel">Password
+          <input name="password" type="password" autocomplete="current-password" required maxlength="128"
+            aria-describedby="passwordHint">
+        </label>
+        <small id="passwordHint">Use at least 12 characters.</small>
+        <button id="forgotPassword" type="button">Forgot password?</button>
+      </div>
+      <div id="codeStep" hidden>
+        <label>Verification code
+          <input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required disabled
+            autocomplete="one-time-code">
+        </label>
+        <button type="button" id="resendCode">Resend code</button>
+      </div>
+      <div id="detailsStep" hidden>
+        <label>First name
+          <input name="firstName" required disabled maxlength="60" autocomplete="off">
+        </label>
+        <label>Last name
+          <input name="lastName" required disabled maxlength="60" autocomplete="off">
+        </label>
+        <label>Date of birth
+          <input name="birthday" type="date" required disabled autocomplete="off">
+        </label>
+      </div>
+      <p id="accountError" role="alert" hidden></p>
+      <button class="primary-action" id="accountSubmit" type="submit">Log in</button>
+      <button type="button" id="accountSwitch">Create account</button>
+    </form>
+  </main>
+  <dialog id="logoutDialog" aria-labelledby="logoutTitle">
+    <form id="logoutForm">
+      <h2 id="logoutTitle">Log out</h2>
+      <p id="logoutNote"></p>
+      <p id="logoutError" role="alert" hidden></p>
+      <div class="clear-actions">
+        <button type="button" class="secondary-action" id="cancelLogout" autofocus>Cancel</button>
+        <button type="submit" class="primary-action" id="confirmLogout">Log out</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="projectDialog" aria-labelledby="projectActionTitle">
     <form id="projectActionForm">
       <h2 id="projectActionTitle"></h2>
@@ -285,10 +447,12 @@
   <div class="help-popover" id="helpPopover" role="dialog" aria-modal="false"></div>
 
   <script src="pieces.js?v=control1"></script>
-  <script src="workspace.js?v=pytorch1"></script>
-  <script src="projects.js?v=projects3"></script>
-  <script src="training.js?v=pytorch1"></script>
-  <script src="app.js?v=pytorch1"></script>
+  <script src="workspace.js?v=cloud1"></script>
+  <script src="projects.js?v=history3"></script>
+  <script src="training.js?v=cloud1"></script>
+  <script src="firebase-config.js?v=cloud1"></script>
+  <script src="accounts.js?v=history3"></script>
+  <script src="app.js?v=history3"></script>
 </body>
 
 </html>

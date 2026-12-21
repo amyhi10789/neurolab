@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=mode3" />
+  <link rel="stylesheet" href="styles.css?v=blocks2" />
   <meta name="referrer" content="no-referrer" />
   <link rel="icon" href="brain.svg" />
 </head>
@@ -73,6 +73,11 @@
           </svg>
           <svg class="trash-icon" aria-hidden="true" viewBox="0 0 24 24">
             <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+          </svg>
+        </button>
+        <button class="icon-button open-local-projects" id="localProjectsButton" type="button" aria-label="Projects saved in this browser" title="Projects saved in this browser">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
           </svg>
         </button>
         <button class="icon-button" id="resetButton" type="button" aria-label="Reset workspace" title="Reset workspace">
@@ -261,6 +266,11 @@
   <div class="modal-backdrop active" id="taskModal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
     <button type="button" class="ghost-button" id="chooserBack" hidden>← Back</button>
     <div class="account-actions">
+      <button class="icon-button open-local-projects" type="button" aria-label="Projects saved in this browser" title="Projects saved in this browser">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+        </svg>
+      </button>
       <a class="join-button" href="#/join">Join NeuroLab</a>
       <a class="account-button" href="#/login">Log in</a>
     </div>
@@ -323,6 +333,16 @@
         <p>Choose New project to build your first model.</p>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="localProjects" aria-labelledby="localProjectsTitle">
+    <div class="local-projects-head">
+      <h2 id="localProjectsTitle">Saved in this browser</h2>
+      <button type="button" class="ghost-button" id="localProjectsClose">Close</button>
+    </div>
+    <p id="localProjectsNote"></p>
+    <div id="localProjectGrid"></div>
+    <p id="noLocalProjects" hidden>Nothing saved here yet. Add some blocks to a project and it will show up here.</p>
   </dialog>
 
   <dialog id="leaveDialog" aria-labelledby="leaveTitle">
@@ -458,11 +478,11 @@
 
   <script src="pieces.js?v=control1"></script>
   <script src="workspace.js?v=mode3"></script>
-  <script src="projects.js?v=history3"></script>
-  <script src="training.js?v=mode4"></script>
+  <script src="projects.js?v=local2"></script>
+  <script src="training.js?v=blocks4"></script>
   <script src="firebase-config.js?v=cloud1"></script>
   <script src="accounts.js?v=emailhint1"></script>
-  <script src="app.js?v=mode3"></script>
+  <script src="app.js?v=blocks1"></script>
 </body>
 
 </html>

@@ -3,6 +3,11 @@ import torch
 from torch import nn
 
 
+def _opt_int(value):
+    """Blank, 0 or missing means "use the PyTorch default" (for a pool, stride = kernel size)."""
+    return None if value in (None, '', 0) else int(value)
+
+
 def _tuple(text):
     """'16, 4, 4' -> (16, 4, 4)"""
     if isinstance(text, (int, float)):
@@ -12,13 +17,16 @@ def _tuple(text):
 
 # JSON type name -> function(params) -> nn.Module. Keys match blockCatalog in app.js.
 LAYERS = {
-    'Linear': lambda p: nn.Linear(int(p['in_features']), int(p['out_features'])),
+    'Linear': lambda p: nn.Linear(int(p['in_features']), int(p['out_features']), bias=bool(p.get('bias', True))),
     'Identity': lambda p: nn.Identity(),
     'Flatten': lambda p: nn.Flatten(),
     'Unflatten': lambda p: nn.Unflatten(int(p['dim']), _tuple(p['unflattened_size'])),
     'Conv2d': lambda p: nn.Conv2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size']),
-                                  stride=int(p.get('stride', 1)), padding=int(p.get('padding', 0))),
-    'ConvTranspose2d': lambda p: nn.ConvTranspose2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size'])),
+                                  stride=int(p.get('stride', 1)), padding=int(p.get('padding', 0)),
+                                  bias=bool(p.get('bias', True))),
+    'ConvTranspose2d': lambda p: nn.ConvTranspose2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size']),
+                                                    stride=int(p.get('stride', 1)), padding=int(p.get('padding', 0)),
+                                                    bias=bool(p.get('bias', True))),
     'ReLU': lambda p: nn.ReLU(),
     'LeakyReLU': lambda p: nn.LeakyReLU(float(p['negative_slope'])),
     'Sigmoid': lambda p: nn.Sigmoid(),
@@ -26,8 +34,8 @@ LAYERS = {
     'Softmax': lambda p: nn.Softmax(dim=int(p['dim'])),
     'GELU': lambda p: nn.GELU(approximate=p['approximate']),
     'ELU': lambda p: nn.ELU(alpha=float(p['alpha'])),
-    'MaxPool2d': lambda p: nn.MaxPool2d(int(p['kernel_size'])),
-    'AvgPool2d': lambda p: nn.AvgPool2d(int(p['kernel_size'])),
+    'MaxPool2d': lambda p: nn.MaxPool2d(int(p['kernel_size']), stride=_opt_int(p.get('stride')), padding=int(p.get('padding') or 0)),
+    'AvgPool2d': lambda p: nn.AvgPool2d(int(p['kernel_size']), stride=_opt_int(p.get('stride')), padding=int(p.get('padding') or 0)),
     'AdaptiveAvgPool2d': lambda p: nn.AdaptiveAvgPool2d(_tuple(p['output_size'])),
     'BatchNorm1d': lambda p: nn.BatchNorm1d(int(p['num_features'])),
     'BatchNorm2d': lambda p: nn.BatchNorm2d(int(p['num_features'])),

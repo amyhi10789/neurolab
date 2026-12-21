@@ -1,5 +1,142 @@
-// Drafts stay in memory until the user signs in.
+// Projects live in this Map while the page is open. Guests also get a copy in this browser's
+// localStorage (below); logged-in users are saved to their account instead.
 const projects = new Map();
+
+// ---- Guest projects saved in this browser ----
+const LOCAL_KEY = 'neurolab.guestProjects.v1';
+const LOCAL_LIMIT = 40;   // newest projects kept; storage is small but not unlimited
+
+function readLocalProjects() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LOCAL_KEY) || '[]');
+    // Ignore anything damaged or from a different version of the app instead of crashing on it.
+    return (Array.isArray(list) ? list : []).filter(p => p && typeof p.id === 'string' && tasks[p.task] &&
+      Array.isArray(p.stacks) && p.stacks.every(s => Array.isArray(s.blocks) && s.blocks.every(b => blockCatalog[b.type])));
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalProjects(list) {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;   // private browsing or storage full: the project just stays in memory
+  }
+}
+
+function saveLocalProject(project) {
+  const {sessionOnly, ...clean} = project;
+  const list = readLocalProjects().filter(item => item.id !== project.id);
+  list.push(clean);
+  list.sort((a, b) => b.updated - a.updated);
+  return writeLocalProjects(list.slice(0, LOCAL_LIMIT));
+}
+
+function removeLocalProject(id) {
+  writeLocalProjects(readLocalProjects().filter(item => item.id !== id));
+}
+
+// Called once at startup so "Continue …" works after a refresh.
+function loadLocalProjects() {
+  for (const project of readLocalProjects()) {
+    if (!projects.has(project.id)) projects.set(project.id, {...project, sessionOnly: true});
+  }
+}
+
+function renderLocalProjects() {
+  const list = readLocalProjects();
+  $('#noLocalProjects').hidden = !!list.length;
+  $('#localProjectsNote').textContent = account
+    ? 'These projects were saved in this browser as a guest. Open one to move it into your account.'
+    : 'These projects are stored only in this browser on this device. Clearing your browser data deletes them. Log in to keep projects in your account.';
+  $('#localProjectGrid').innerHTML = list.map(project => {
+    const task = tasks[project.task];
+    const dataset = task.datasets.find(item => item.id === project.dataset);
+    const count = project.stacks.reduce((total, stack) => total + stack.blocks.length, 0);
+    const date = project.updated ? new Date(project.updated).toLocaleString(undefined, {
+      dateStyle: 'medium', timeStyle: 'short'
+    }) : 'Earlier draft';
+    const id = escapeHTML(project.id);
+    const name = escapeHTML(project.title);
+    return `<article class="project-card">
+      <button class="project-open" type="button" data-local-open="${id}">
+      <span class="project-art" style="background:${task.color}">
+        <svg class="task-art" aria-hidden="true" viewBox="0 0 170 120">${taskArt[project.task]}</svg>
+      </span>
+      <span class="project-details">
+        <strong>${name}</strong>
+        <span>${task.name}</span>
+        <span>${dataset ? dataset.name + ' · ' : ''}${count} ${count === 1 ? 'block' : 'blocks'}</span>
+        <small>${date}</small>
+      </span>
+      </button>
+      <div class="project-actions">
+        <button type="button" data-local-delete="${id}" aria-label="Delete ${name}">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+          Delete
+        </button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function showLocalProjects() {
+  saveProject();   // include the latest edits
+  renderLocalProjects();
+  $('#localProjects').showModal();
+}
+
+function deleteLocalProject(id) {
+  removeLocalProject(id);
+  if (account) return;               // account projects are managed from My projects
+  projects.delete(id);
+  if (state.projectId !== id) return;
+  // Detach the editor first so autosave can't bring the project back.
+  clearTimeout(saveProject.timer);
+  saveProject.timer = null;
+  state.projectId = null;
+  state.stacks = [];
+  state.history = [];
+  resetResults();
+  renderWorkspace({x: 0, y: 0});
+  if (!$('.app-shell').inert) {      // already on the home page? Then stay there.
+    $('#localProjects').close();
+    showChooser();
+  }
+}
+
+function bindLocalProjects() {
+  const dialog = $('#localProjects');
+  $$('.open-local-projects').forEach(button => button.addEventListener('click', showLocalProjects));
+  $('#localProjectsClose').addEventListener('click', () => dialog.close());
+  $('#localProjectGrid').addEventListener('click', event => {
+    const del = event.target.closest('[data-local-delete]');
+    if (del) {
+      if (!del.dataset.sure) {   // first click asks, second click deletes
+        del.dataset.sure = '1';
+        del.lastChild.textContent = ' Click again to delete';
+        setTimeout(() => { delete del.dataset.sure; del.lastChild.textContent = ' Delete'; }, 3000);
+        return;
+      }
+      deleteLocalProject(del.dataset.localDelete);
+      if (dialog.open) renderLocalProjects();
+      updateResumeProject();
+      return;
+    }
+    const open = event.target.closest('[data-local-open]');
+    if (!open) return;
+    const project = readLocalProjects().find(item => item.id === open.dataset.localOpen);
+    if (!project) return;
+    dialog.close();
+    if (!projects.has(project.id)) projects.set(project.id, {...project, sessionOnly: true});
+    if (project.id === state.projectId && !$('.app-shell').inert) return;
+    toggleLab(false);
+    $('#blockLibrary').classList.remove('open');
+    selectTask(project.task, project);
+  });
+}
 
 // The URL identifies the page. Drafts and signup fields never enter history.
 function visitPage(hash, replace = false) {
@@ -86,8 +223,11 @@ function saveProject() {
     });
     return;
   }
-  project.sessionOnly = true;
-  status.textContent = 'Guest · Log in to save';
+  project.sessionOnly = true;   // not in an account
+  // Guests keep a copy in this browser. Empty new projects aren't worth storing.
+  const empty = !project.stacks.some(stack => stack.blocks.length);
+  const stored = (!empty || readLocalProjects().some(item => item.id === project.id)) && saveLocalProject(project);
+  status.textContent = stored ? 'Saved in this browser · Log in' : 'Guest · Log in to save';
 }
 
 function renderProjects() {
@@ -111,7 +251,7 @@ function renderProjects() {
         <strong>${name}</strong>
         <span>${task.name}</span>
         <span>${dataset ? dataset.name + ' · ' : ''}${count} ${count === 1 ? 'block' : 'blocks'}</span>
-        <small>${project.sessionOnly ? 'Not saved' : date}</small>
+        <small>${project.sessionOnly ? 'Saved in this browser only' : date}</small>
       </span>
       <svg class="arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
       </button>
@@ -131,6 +271,7 @@ function renderProjects() {
 
 async function deleteProject(project) {
   if (account) await writeProject('delete', {id: project.id});
+  removeLocalProject(project.id);
   projects.delete(project.id);
   if (state.projectId !== project.id) return;
   // Detach the editor before navigating so autosave can't recreate this project.
@@ -207,6 +348,7 @@ function bindProjectActions() {
 
 function bindProjectEvents() {
   bindProjectActions();
+  bindLocalProjects();
   const page = $('#projectsPage');
   const title = $('#projectTitle');
   title.addEventListener('input', () => {

@@ -28,6 +28,8 @@ function placeDataset(id, target, source = null) {
   commitWorkspace();
 }
 
+const DEFAULT_BATCH_SIZE = 32;   // the server's default too
+
 // ---- Simple / Advanced mode ----
 const SIMPLE_LIMIT = 10000;   // keep in sync with SIMPLE_LIMIT in builder.py
 
@@ -37,15 +39,42 @@ function loadMode() {
 
 function formatCount(number) { return number.toLocaleString('en-US'); }
 
+// Trainable parameters, counted straight from the block settings so it updates instantly.
+// This matches PyTorch: weights and biases only (BatchNorm's running averages are not parameters).
+function countParameters() {
+  const value = (block, key) => {
+    const number = Number(block[key] ?? blockCatalog[block.type].params.find(p => p.key === key)?.value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  return modelLayers().reduce((total, block) => {
+    const bias = state.mode !== 'advanced' || block.bias !== false;   // Simple mode always keeps bias
+    switch (block.type) {
+      case 'linear':
+        return total + value(block, 'in_features') * value(block, 'out_features') + (bias ? value(block, 'out_features') : 0);
+      case 'conv2d':
+      case 'convtranspose2d':
+        return total + value(block, 'in_channels') * value(block, 'out_channels') * value(block, 'kernel_size') ** 2
+          + (bias ? value(block, 'out_channels') : 0);
+      case 'batchnorm1d':
+      case 'batchnorm2d':
+        return total + 2 * value(block, 'num_features');
+      case 'layernorm':
+        return total + 2 * value(block, 'normalized_shape');
+      default:
+        return total;
+    }
+  }, 0);
+}
+
 function updateSummary() {
   const count = modelLayers().length;
   const layers = `${count} ${count === 1 ? 'layer' : 'layers'}`;
-  const known = count > 0 && state.parameters != null;
+  const parameters = countParameters();
   const simple = state.mode === 'simple';
-  $('#modelSummary').textContent = !known ? layers
-    : simple ? `${layers} · ${formatCount(state.parameters)} of ${formatCount(SIMPLE_LIMIT)} parameters`
-    : `${layers} · ${formatCount(state.parameters)} parameters`;
-  $('#modelSummary').classList.toggle('over-limit', known && simple && state.parameters > SIMPLE_LIMIT);
+  $('#modelSummary').textContent = !count ? layers
+    : simple ? `${layers} · ${formatCount(parameters)} of ${formatCount(SIMPLE_LIMIT)} parameters`
+    : `${layers} · ${formatCount(parameters)} parameters`;
+  $('#modelSummary').classList.toggle('over-limit', count > 0 && simple && parameters > SIMPLE_LIMIT);
 }
 
 function syncModeToggle() {
@@ -64,6 +93,7 @@ function setMode(mode) {
   state.mode = mode;
   state.parameters = null;
   syncModeToggle();
+  $$('[data-setting="batch_size"]').forEach(field => { field.disabled = mode === 'simple'; });   // palette block too
   const speech = $('#speech').textContent;   // the toggle must not change what the coach says
   state.quietCheck = true;                   // and neither should the shape check that follows
   if (state.hasResults) resetResults();      // old results no longer match the model
@@ -122,6 +152,10 @@ function controlHTML(settings, menu = '') {
         <span>Optimizer <button type="button" class="help setting-help" data-explain="optimizer" aria-label="Explain optimizers">?</button></span>
         <select aria-label="Optimizer" data-setting="optimizer">${optimizers}</select>
       </div>
+      <div class="setting-field">
+        <span>Batch size <button type="button" class="help setting-help" data-explain="batch" aria-label="Explain batch size">?</button></span>
+        <input aria-label="Batch size" data-setting="batch_size" type="number" min="1" max="1024" step="1" required ${state.mode === 'simple' ? 'disabled title="Switch to Advanced mode to change the batch size"' : ''} value="${escapeHTML(settings.batch_size ?? DEFAULT_BATCH_SIZE)}">
+      </div>
     </div>
     ${menu}
   </div>`;
@@ -139,6 +173,10 @@ function bindTraining() {
     }
     if (button.dataset.explain === 'step') {
       return showHelp(button, 'Step size', 'Step size controls how much the model changes after each group of examples.<p>Bigger steps can help it learn faster, but it might jump past a good answer. Smaller steps are more careful and may need more rounds.</p><p>Start at 0.001. If the loss jumps around, try 0.0005.</p>');
+    }
+    if (button.dataset.explain === 'batch') {
+      return showHelp(button, 'Batch size', 'Batch size is how many examples the model looks at before it updates its weights.<p>Small batches (like 16 or 32) update more often, which can be noisy. Large batches are smoother and each round finishes faster, but the model updates less often.</p><p>Start at 32. Then try 128. What changes?</p>' +
+        (state.mode === 'simple' ? '<p><b>Simple mode:</b> batch size is locked. Switch to <b>Advanced</b> to change it.</p>' : ''));
     }
     const selected = button.closest('.setting-field').querySelector('select').value;
     const entries = Object.entries(optimizerHelp).map(([name, description]) =>
@@ -260,8 +298,6 @@ function liveShapeCheck() {
     try {
       const result = await checkShapes();
       if (run !== shapeRun || state.training || state.hasResults || trainingIssue()) return;
-      state.parameters = result.parameters ?? null;
-      updateSummary();
       const quiet = state.quietCheck;
       state.quietCheck = false;
       if (!result.ok && !quiet) say(result.message);

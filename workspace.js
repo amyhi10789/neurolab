@@ -463,7 +463,7 @@ function bindCanvasDrag() {
           } else if (drag.deleting) {
             placeDataset(null, null, source);
           } else if (drag.inside) {
-            showToast('Drop the dataset into the slot on “Train model with”.');
+            showToast('Drop the dataset into the slot on “Train model on.');
           }
         } else if (drag.deleting) removeBlock(drag.moving[0].id, drag.moving.length);
         else if (drag.inside) dropStack({...drag, snap});

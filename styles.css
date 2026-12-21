@@ -2684,3 +2684,18 @@ body:has(#accountPage:not([hidden])) :is(.app-shell, #taskModal) {
 #modeToggle button.is-active { background: #7756b4 !important; color: #ffffff !important; box-shadow: 0 1px 4px #3c285833 }
 #modeHelp { align-self: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid #d8cfe4; background: #fff; color: #7756b4; font-size: 12px; font-weight: 850; cursor: pointer }
 #modeHelp:hover { background: #eee8f7 }
+
+/* Projects saved in this browser (guests) */
+#localProjects { width: min(780px, 94vw); max-height: 86vh; padding: 24px; color: var(--ink); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 16px 56px #37264124 }
+#localProjects::backdrop { background: #382d4866 }
+.local-projects-head { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+#localProjectsNote, #noLocalProjects { margin: 8px 0 18px; color: var(--muted); font-size: 13px; line-height: 1.5 }
+#localProjectGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 16px }
+.project-actions [data-local-delete] { color: #ae3752 }
+.project-actions [data-local-delete]:hover { background: #fff0f4 }
+
+/* Checkbox settings (Advanced mode) and the batch size row in the Train block */
+.model-block .parameter input[type="checkbox"] { width: 20px; height: 20px; padding: 0; appearance: auto; accent-color: #7756b4; cursor: pointer }
+.control-block .setting-field:nth-child(4) { grid-column: 1 / 3 }
+
+.control-block input:disabled { opacity: .55; cursor: not-allowed }

@@ -53,6 +53,7 @@ class TrainingSettings(BaseModel):
     learning_rate: float = 0.001
     epochs: int = 20
     optimizer: str = 'Adam'
+    batch_size: int = 32
 
 
 class TrainRequest(BaseModel):

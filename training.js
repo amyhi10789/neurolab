@@ -68,7 +68,10 @@ function bindTraining() {
   });
   $('#testInputs').addEventListener('submit', event => { event.preventDefault(); testModel(); });
   $('#testInputs').addEventListener('change', event => {
-    if (event.target.id === 'sampleImage') state.example = Number(event.target.value);
+    if (event.target.id === 'sampleImage') {
+      state.example = Number(event.target.value);
+      $('#samplePreview').src = state.run.images[state.example];
+    }
   });
   $('#testInputs').addEventListener('input', () => say('Press Test to try those values!'));
 }
@@ -164,7 +167,7 @@ function finishTraining(event) {
   state.training = false;
   state.abort = null;
   state.hasResults = true;
-  state.run = {id: event.run_id, examples: event.examples, actual: event.actual,
+  state.run = {id: event.run_id, examples: event.examples, images: event.images, actual: event.actual,
     names: event.class_names, fields: event.feature_names, image: state.task === 'image'};
   $('#timeMetric').textContent = `${event.seconds.toFixed(1)}s`;
   updateTrainButtons();
@@ -232,7 +235,8 @@ function fillExample() {
   const run = state.run;
   const fields = $('#testFields');
   if (run.image) {
-    fields.innerHTML = `<label>Test image<select id="sampleImage">${run.examples.map((_, i) =>
+    fields.innerHTML = `<img id="samplePreview" alt="Test image" src="${run.images[state.example]}">
+      <label>Test image<select id="sampleImage">${run.examples.map((_, i) =>
       `<option value="${i}" ${state.example === i ? 'selected' : ''}>Image ${i + 1}</option>`).join('')}</select></label>`;
   } else {
     fields.innerHTML = run.fields.map((name, i) =>

@@ -69,7 +69,7 @@ const tasks = {
     name: 'Image classification', icon: icons.image, color: '#bfeee1', description: 'Recognize what’s in a picture, like a handwritten digit.', resultLabel: 'Accuracy', chartLabel: 'Accuracy', categories: ['basic', 'convolution', 'activation', 'pooling', 'normalization'],
     datasets: [
       { id: 'mnist', name: 'MNIST Digits', description: '10 classes · 28×28 grayscale images', inputs: 1, outputs: 10 },
-      { id: 'cifar10', name: 'CIFAR-10', description: '10 classes · 32×32 RGB images', inputs: 3, outputs: 10 }
+      { id: 'catsdogs', name: 'Cats vs Dogs', description: '2 classes · 64×64 RGB photos', inputs: 3, outputs: 2 }
     ]
   }
 };
@@ -195,12 +195,13 @@ function updateDatasetDetails(control) {
   const {stack} = locateBlock(control.id);
   const layers = stack.blocks.filter(isLayer);
   const first = layers[0], last = layers.at(-1);
+  const FLATTEN = { mnist: 2704, cifar10: 3600, catsdogs: 15376 };
   if (first?.type === 'linear') first.in_features = dataset.inputs;
   if (first?.type === 'conv2d') first.in_channels = dataset.inputs;
   if (last?.type === 'linear') {
     last.out_features = dataset.outputs;
-    if (state.task === 'image' && [2704, 3600].includes(last.in_features)) {
-      last.in_features = dataset.id === 'mnist' ? 2704 : 3600;
+    if (state.task === 'image' && Object.values(FLATTEN).includes(last.in_features)) {
+      last.in_features = FLATTEN[dataset.id];
     }
   }
 }
@@ -460,7 +461,7 @@ function bindEvents() {
     $('#blockLibrary').classList.toggle('open');
   });
   $('#closeLibraryButton').addEventListener('click', () => $('#blockLibrary').classList.remove('open'));
-  $('#tourButton').addEventListener('click', () => showToast('Drag the dots to pan. Match tabs to snap blocks. Right-click a block for options.'));
+  $('#tourButton').addEventListener('click', () => showToast('Drag the dots to pan. Match tabs to snap blocks. Click the ? on a block to see what it does.'));
   document.addEventListener('keydown', event => {
     if (dialog.open || $('#projectsPage').open) return;
     if (event.key === 'Escape') {

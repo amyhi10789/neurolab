@@ -287,6 +287,7 @@ button.train-chip:hover:not(:disabled) { background: white }
 #testFields :is(input,select) { background: #fcfafd; color: var(--ink); border-color: #ded7e7 }
 #testFields label:only-child { grid-column: 1 / -1 }
 #sampleImage { font-size: 26px !important; text-align: center }
+#samplePreview { width: 128px; height: 128px; image-rendering: pixelated; border-radius: 12px; display: block; margin: 0 0 10px; }
 .chart-placeholder > svg { width: 38px; height: 38px; stroke-width: 1.6; color: #a694c6 }
 .lab-panel { border-left: 1px solid var(--line) }
 .panel-scroll { overflow: auto; flex: 1; padding: 0 20px; scrollbar-width: thin; scrollbar-color: #e4dfe9 transparent }
@@ -427,3 +428,4 @@ button.train-chip:hover:not(:disabled) { background: white }
   * { transition: none !important }
   .mascot * { animation: none }
 }
+

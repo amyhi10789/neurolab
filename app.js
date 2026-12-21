@@ -72,8 +72,8 @@ const tasks = {
   image: {
     name: 'Image classification', icon: icons.image, color: '#bfeee1', description: 'Recognize what’s in a picture, like a handwritten digit.', resultLabel: 'Accuracy', chartLabel: 'Accuracy',
     datasets: [
-      { id: 'mnist', name: 'MNIST Digits', description: '10 classes · 28×28 grayscale images', inputs: 1, outputs: 10 },
-      { id: 'catsdogs', name: 'Cats vs Dogs', description: '2 classes · 64×64 RGB photos', inputs: 3, outputs: 2 }
+      { id: 'mnist', name: 'MNIST Digits', description: 'Recognize digits from 0 to 9 in 28 × 28 grayscale images.', size: 28, inputs: 1, outputs: 10 },
+      { id: 'catsdogs', name: 'Cats vs Dogs', description: 'Predict whether a 64 × 64 color photo shows a cat or a dog. Try Flatten followed by Linear with 12,288 inputs and 2 outputs.', size: 64, inputs: 3, outputs: 2 }
     ]
   }
 };
@@ -110,8 +110,11 @@ function renderTaskOptions() {
 }
 
 function showChooser(restoring = false) {
-  const warn = restoring !== true && !account && !$('.app-shell').inert && state.projectId;
   if (!$('.app-shell').inert && state.projectId) {
+    if (!account && restoring !== true) {
+      $('#leaveDialog').showModal();
+      return;
+    }
     saveProject();
   }
   toggleLab(false);
@@ -122,7 +125,6 @@ function showChooser(restoring = false) {
   if (restoring !== true) visitPage('');
   $('#chooserBack').hidden = !history.state?.fromLab;
   updateResumeProject();
-  if (warn) $('#leaveDialog').showModal();
 }
 
 function updateResumeProject() {
@@ -229,19 +231,46 @@ function renderLibrary() {
   $('#blockList').scrollTop = 0;
 }
 
-function updateDatasetDetails(control) {
+// Infer the input to the first Linear after Flatten for the common image stacks.
+// Leave custom reshaping and shape validation to PyTorch.
+function flattenedInputs(dataset, layers) {
+  let size = dataset.size, channels = dataset.inputs;
+  for (const layer of layers) {
+    if (layer.type === 'flatten') return size > 0 ? channels * size * size : null;
+    if (layer.type === 'conv2d') {
+      channels = layer.out_channels;
+      size -= layer.kernel_size - 1;
+    } else if (['maxpool2d', 'avgpool2d'].includes(layer.type)) {
+      size = Math.floor(size / layer.kernel_size);
+    } else if (!['activation', 'normalization', 'dropout'].includes(blockCatalog[layer.type].category)
+               && layer.type !== 'identity') return null;
+  }
+  return null;
+}
+
+function updateDatasetDetails(control, added = null) {
   const dataset = findDataset(control.dataset);
+  if (!dataset) return;
   const { stack } = locateBlock(control.id);
   const layers = stack.blocks.filter(isLayer);
   const first = layers[0], last = layers.at(-1);
-  const FLATTEN = { mnist: 2704, cifar10: 3600, catsdogs: 15376 };
-  if (first?.type === 'linear') first.in_features = dataset.inputs;
-  if (first?.type === 'conv2d') first.in_channels = dataset.inputs;
-  if (last?.type === 'linear') {
+  if (state.task !== 'image') {
+    if (first?.type === 'linear') first.in_features = dataset.inputs;
+    if (last?.type === 'linear') last.out_features = dataset.outputs;
+    return;
+  }
+  if (first?.type === 'conv2d' && (!added || (added.includes(first) && first.in_channels === 1))) {
+    first.in_channels = dataset.inputs;
+  }
+  if (last?.type === 'linear' && (!added || (added.includes(last) && last.out_features === 16))) {
     last.out_features = dataset.outputs;
-    if (state.task === 'image' && Object.values(FLATTEN).includes(last.in_features)) {
-      last.in_features = FLATTEN[dataset.id];
-    }
+  }
+  const linear = layers.find(layer => layer.type === 'linear');
+  if (!linear) return;
+  const inputs = flattenedInputs(dataset, layers);
+  if (inputs && (linear.in_features === 4 || (!added && tasks.image.datasets.some(
+    other => linear.in_features === flattenedInputs(other, layers))))) {
+    linear.in_features = inputs;
   }
 }
 
@@ -555,7 +584,6 @@ function bindEvents() {
     $('#blockLibrary').classList.toggle('open');
   });
   $('#closeLibraryButton').addEventListener('click', () => $('#blockLibrary').classList.remove('open'));
-  $('#tourButton').addEventListener('click', () => showToast('Drag the dots to pan. Match tabs to snap blocks. Click the ? on a block to see what it does.'));
   document.addEventListener('keydown', event => {
     if ($('dialog[open]') || !$('#accountPage').hidden) return;
     if (event.key === 'Escape') {

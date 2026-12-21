@@ -67,7 +67,7 @@ Signed-in projects live in Cloud Firestore. Open the profile menu to access **My
 4. In **Build → Authentication**, click **Get started**. Under **Sign-in method** choose **Email/Password**, enable the password option, and save. Leave email-link sign-in off. The form asks for at least 12 characters at sign-up. You can enforce the same minimum in Authentication settings. Review the password reset email under **Templates**.
 5. In **Build → Firestore Database** click **Create database**. Choose Standard edition, the default database ID `(default)`, a suitable region and production mode. Do not use test mode.
 6. In **Firestore Database → Rules**, replace the initial rules for this new database with [firestore.rules](firestore.rules) and click **Publish**. This allows access to a user's own `users/{uid}/projects/{projectId}` documents only. The local file has no effect until published. For an existing database, merge rules carefully and check for broader grants.
-7. Launch NeuroLab using the local command above. Reload after editing the configuration. Start a new guest project, add a block, choose **New project**, dismiss the save prompt by clicking outside, then use Back to restore your draft. Use **Log in → Create account** with a test email you control. Confirm the project saves and appears in My projects. Check Authentication → Users and Firestore → Data.
+7. Launch NeuroLab using the local command above. Reload after editing the configuration. Start a new guest project, add a block, choose **New project**, then click outside the save prompt. Confirm the editor stays open with the block in place. Use **Log in → Create account** with a test email you control. Confirm the project saves and appears in My projects. Check Authentication → Users and Firestore → Data.
 8. Log out and confirm the project disappears. Sign in again and open it. Check **Forgot password?** and a second test account. Use the Firestore Rules Playground to confirm a signed-out request and a different UID cannot read or write the first account’s document.
 
 Run `node --test test-accounts.cjs` for simulated guest and cloud flows. These tests require no credentials and do not verify deployed rules.
@@ -98,4 +98,6 @@ Set rounds, step size and optimizer on the orange block. Snap at least one layer
 
 For a first run, choose Iris Flowers and add one `nn.Linear` with 4 inputs and 3 outputs. For MNIST, use `nn.Flatten` followed by `nn.Linear` with 784 inputs and 10 outputs. The chart displays held-out loss, accuracy or R² after each round.
 
-California Housing and CIFAR-10 download on first use. Image training uses up to 10,000 training and 2,000 test images. The backend keeps the 20 most recent trained models in memory. Train again after restarting the server or reopening a saved project.
+For Cats vs Dogs, choose Image classification and place the Cats vs Dogs dataset in the training block. Start with `nn.Flatten` followed by `nn.Linear` with 12,288 inputs (3 × 64 × 64) and 2 outputs. The local photos supply up to 2,000 training images and 400 separate test images. After training, select a test image and press Test to compare the prediction with its label.
+
+California Housing and MNIST download on first use. The backend keeps the 20 most recent trained models in memory. Train again after restarting the server or reopening a saved project.

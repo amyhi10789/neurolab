@@ -353,6 +353,9 @@ async function initAccounts() {
     guardian.disabled = !parent;
     $('#detailsStep').hidden = firstName.disabled = lastName.disabled = birthday.disabled = !details;
     $('#usernameStep').hidden = username.disabled = !signup;
+    $('#emailHint').hidden = !signup;
+    if (signup) emailField.setAttribute('aria-describedby', 'emailHint');
+    else emailField.removeAttribute('aria-describedby');
     $('#credentials').hidden = emailField.disabled = !credentials;
     $('#parentOptions').hidden = !parent;
     toggle.hidden = parent || details || verifying;

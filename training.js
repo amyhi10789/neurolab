@@ -210,7 +210,7 @@ function showEpoch(event) {
   $('#primaryMetric').textContent = state.task === 'regression'
     ? event.val_metric.toFixed(2) : `${Math.round(event.val_metric * 100)}%`;
   $('#lossMetric').textContent = event.val_loss.toFixed(3);
-  $('#trainButton span').textContent = `Round ${event.epoch}/${event.epochs}`;
+  $('#trainButton span').textContent = `Round ${Math.min(event.epoch + 1, event.epochs)}/${event.epochs}`;
 }
 
 function finishTraining(event) {
@@ -250,6 +250,7 @@ async function trainModel() {
     if (!check.ok) throw new BackendError(check.message);
 
     say('Training model…');
+    $('#trainButton span').textContent = `Round 1/${trainingSettings().epochs}`;
     $('#runStatus').innerHTML = '<span></span> Training';
     $('#chartPlaceholder').style.display = 'none';
     $('#resultsChart').style.display = 'block';

@@ -265,6 +265,10 @@ function dropStack({ source, moving, snap, point }) {
   if (snap) {
     if (snap.index === 0) Object.assign(snap.stack, {x: snap.x, y: snap.y});
     snap.stack.blocks.splice(snap.index, 0, ...moving);
+    if (state.task === 'image') {
+      const control = snap.stack.blocks.find(block => block.type === 'control' && block.dataset);
+      if (control) updateDatasetDetails(control, moving.includes(control) ? null : moving);
+    }
   } else {
     state.stacks.push({ ...point, blocks: moving });
   }

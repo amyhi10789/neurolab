@@ -4,10 +4,22 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const read = file => fs.readFileSync(__dirname + '/' + file, 'utf8');
+
+test('controls wired before account startup exist in the real page', () => {
+  // The mock DOM below would silently create a missing control.
+  const html = read('index.html');
+  const app = read('app.js');
+  const bindings = app.slice(app.indexOf('function bindEvents()'), app.indexOf('async function init()'));
+  for (const [, id] of bindings.matchAll(/\$\(['"]#([\w-]+)['"]\)\.(?:addEventListener|onclick)/g)) {
+    assert.ok(html.includes('id="' + id + '"'), 'Missing startup control #' + id);
+  }
+});
+
 async function fixture({hash='', configured=true, restored=false, approved=false, storage=new Map()}={}) {
   const events = {}, nodes = {}, requests = [];
   const $ = id => nodes[id] ??= {
     value: '', classList: {add(){}, remove(){}}, focus(){}, reset(){},
+    setAttribute(name,value){ this[name]=value; }, removeAttribute(name){ delete this[name]; },
     showModal(){ this.open = true; }, close(){ this.open = false; },
     addEventListener(type, fn){ events[id + type] = fn; }
   };
@@ -83,6 +95,28 @@ async function fixture({hash='', configured=true, restored=false, approved=false
   events['.join-buttonclick']=()=>navigate('#/join');
   return {run,$,requests,submit,events,navigate};
 }
+
+test('guest save prompt stays over the editor without adding a navigation step', async()=>{
+  const {run,$,events}=await fixture();
+  run("visitPage('#/project/draft1'); saveProject(); showChooser()");
+  const dialog=$('#leaveDialog');
+  assert.equal(dialog.open,true);
+  assert.equal(run('location.hash'),'#/project/draft1');
+  assert.ok(!$('.app-shell').inert);
+  dialog.getBoundingClientRect=()=>({left:20,right:200,top:50,bottom:300});
+  events['#leaveDialogclick']({target:dialog,clientX:2,clientY:5});
+  assert.equal(dialog.open,false);
+  assert.equal(run('labRoute()'),'#/project/draft1');
+  assert.equal(run('state.stacks[0].blocks[0].type'),'linear');
+  run('showChooser()');
+  $('#leaveLogin').onclick();
+  assert.equal(run('location.hash'),'#/login');
+  run('history.back()');
+  assert.equal(run('location.hash'),'#/project/draft1');
+  assert.ok(!$('.app-shell').inert);
+  run('history.back()');
+  assert.equal(run('location.hash'),'');
+});
 
 test('guest draft, in-app leave choices, browser warning and missing config', async()=>{
   const {run,$,events,requests,submit}=await fixture({configured:false});
@@ -184,6 +218,19 @@ test('restored sessions show the profile and log out across tabs', async()=>{
   events.authChange(null);
   assert.equal(run('account'),null);
   assert.ok(events.logout);
+});
+
+test('the verification note only appears below Email on signup', async()=>{
+  const {navigate,$}=await fixture({hash:'#/login'});
+  assert.equal($('#emailHint').hidden,true);
+  navigate('#/join');
+  assert.equal($('#emailHint').hidden,false);
+  assert.equal($('email')['aria-describedby'],'emailHint');
+  for(const path of ['#/login','#/reset']){
+    navigate(path);
+    assert.equal($('#emailHint').hidden,true);
+    assert.equal($('email')['aria-describedby'],undefined);
+  }
 });
 
 test('Join NeuroLab opens signup directly', async()=>{

@@ -34,6 +34,8 @@ Place your pointer over a block and pinch on the trackpad to zoom around it. You
 
 ## Trying a model
 
-Start with **when Train clicked** from Events. Snap **Train model with** from Control beneath it. Choose the dataset, epochs, learning rate and optimizer on the orange block. Snap your layers inside it. Training requires a single connected stack with the Train event at the top and at least one layer. Click **Train model**, then edit the test inputs or choose **Next example** and click **Test**. The avatar reports the prediction.
+Start with **when Train clicked** from Events. Snap **Train model with** from Control beneath it. Open **Datasets** and drag a dataset into the empty slot on the orange block. Click **?** to learn what each dataset contains. To switch datasets, drop another one into the slot. Drag it back to the library to clear the slot.
+
+Set epochs, learning rate and optimizer on the orange block. Snap at least one layer inside it. With all the blocks connected in one stack, click **Train model**, then edit the test inputs or choose **Next example** and click **Test**. The avatar reports the prediction.
 
 The browser demo fits a small linear regression or softmax classifier to illustrative examples. Image examples use rendered digits and icons. The graph shows training metrics for these examples. The demo does not load the original datasets or execute the PyTorch layers. Those layers are saved in the model JSON for a future backend.

@@ -1,6 +1,7 @@
 /* NeuroLab prototype — dependency-free so it can run from any static server. */
 
 const icons = {
+  datasets: '<svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg>',
   control: '<svg viewBox="0 0 24 24"><path d="M20 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3H8V8Z"/></svg>',
   events: '<svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>',
   numerical: '<svg viewBox="0 0 24 24"><path d="M5 18V9M12 18V5M19 18v-7"/><path d="M3 18h18"/></svg>',
@@ -14,6 +15,7 @@ const icons = {
 };
 
 const categoryMeta = {
+  datasets: { label: 'Datasets', color: '#ace6ed', icon: icons.datasets },
   control: { label: 'Control', color: '#ffcf9d', icon: icons.control },
   events: { label: 'Events', color: '#ffe887', icon: icons.events },
   basic: { label: 'Basic layers', color: '#ffbccc', icon: icons.basic },
@@ -24,12 +26,12 @@ const categoryMeta = {
 };
 
 const blockCatalog = {
-  control: { name: 'Train model with', category: 'control', signature: 'Train model with dataset, epochs, learning rate, optimizer', summary: 'Wrap your layers in this block.', help: 'Snap this block under a Train event and drag layers into the opening. The dataset chooses the examples. Each epoch is one pass through them. Learning rate sets the step size. The optimizer decides how to update weights. Try Adam at 0.001 first. This demo uses small example models and sample data.' },
-  train: { name: 'when Train clicked', signature: 'when Train clicked', category: 'events', summary: 'Starts simulated training.', help: 'Drag a layer close to the bottom tab until it lights up, then release to connect it. You can experiment with multiple events. To simulate training, connect your layers in one stack with a single Train event.' },
+  control: { name: 'Train model with', category: 'control', signature: 'Train model with dataset, epochs, learning rate, optimizer', summary: 'Wrap your layers in this block.', help: 'Snap this block under a Train event. Drag a block from Datasets into the blank slot, then snap layers into the opening below. Each epoch is one pass through the examples. Learning rate sets the step size. The optimizer updates the weights. This demo uses small sets of sample data.' },
+  train: { name: 'when Train clicked', signature: 'when Train clicked', category: 'events', summary: 'Marks where training starts.', help: 'Snap your layers into one stack with this event at the top. The Train label shows which event starts the stack. Press <strong>Train model</strong> in the Training lab to run it.' },
   linear: { name: 'nn.Linear', signature: 'nn.Linear(in_features, out_features)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces.', params: [{ key: 'in_features', label: 'in_features', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out_features', value: 16, type: 'number', min: 1 }] },
   identity: { name: 'nn.Identity', signature: 'nn.Identity()', category: 'basic', summary: 'Passes data through without changing it.', help: 'An Identity layer returns its input unchanged. It is useful as a placeholder while you experiment with different model shapes.', params: [] },
   flatten: { name: 'nn.Flatten', signature: 'nn.Flatten()', category: 'basic', imageOnly: true, summary: 'Turns image grids into one long list.', help: 'Flatten keeps the batch dimension and combines the other dimensions into a single feature vector, often before a Linear layer.', params: [] },
-  unflatten: { name: 'nn.Unflatten', signature: 'nn.Unflatten(dim, size)', category: 'basic', imageOnly: true, summary: 'Reshapes a feature list back into a grid.', help: 'Unflatten expands one dimension into a shape you provide. It is useful when moving from Linear layers back to image-like data.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }, { key: 'unflattened_size', label: 'size', value: '16, 4, 4', type: 'text' }] },
+  unflatten: { name: 'nn.Unflatten', signature: 'nn.Unflatten(dim, size)', category: 'basic', imageOnly: true, summary: 'Reshapes a feature list back into a grid.', help: 'Unflatten expands the dimension you choose with <code>dim</code>. Enter each new dimension in its own size box. For example, 16 × 4 × 4 turns 256 values into 16 grids with 4 rows and 4 columns each.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }, { key: 'unflattened_size', label: 'size', value: [16, 4, 4], type: 'dimensions' }] },
   conv2d: { name: 'nn.Conv2d', signature: 'nn.Conv2d(in, out, kernel)', category: 'convolution', summary: 'Scans images to learn visual patterns.', help: 'A 2D convolution learns small filters that slide over an image. <code>in_channels</code> is usually 1 for grayscale or 3 for RGB.', params: [{ key: 'in_channels', label: 'in', value: 1, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 16, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }] },
   convtranspose2d: { name: 'nn.ConvTranspose2d', signature: 'nn.ConvTranspose2d(in, out, kernel)', category: 'convolution', summary: 'Learns to grow a smaller grid into a larger one.', help: 'A transposed convolution increases spatial size with learned filters. It is common in image generators and decoders.', params: [{ key: 'in_channels', label: 'in', value: 16, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 8, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }] },
   relu: { name: 'nn.ReLU', signature: 'nn.ReLU()', category: 'activation', summary: 'Keeps positive values and changes negatives to zero.', help: 'ReLU adds non-linearity by computing <code>max(0, x)</code>. It is fast and is a strong default between learned layers.', params: [] },
@@ -41,7 +43,7 @@ const blockCatalog = {
   elu: { name: 'nn.ELU', signature: 'nn.ELU(alpha)', category: 'activation', summary: 'Smoothly preserves a small negative signal.', help: 'ELU keeps positive values unchanged and smoothly curves negative values. <code>alpha</code> controls the negative saturation.', params: [{ key: 'alpha', label: 'alpha', value: 1, type: 'number', step: 0.1 }] },
   maxpool2d: { name: 'nn.MaxPool2d', signature: 'nn.MaxPool2d(kernel)', category: 'pooling', summary: 'Shrinks an image by keeping each region’s largest value.', help: 'Max pooling reduces width and height while keeping the strongest feature in each window. This makes models smaller and more tolerant of shifts.', params: [{ key: 'kernel_size', label: 'kernel', value: 2, type: 'number', min: 1 }] },
   avgpool2d: { name: 'nn.AvgPool2d', signature: 'nn.AvgPool2d(kernel)', category: 'pooling', summary: 'Shrinks an image by averaging small regions.', help: 'Average pooling replaces each small image region with its mean, reducing spatial size more gently than max pooling.', params: [{ key: 'kernel_size', label: 'kernel', value: 2, type: 'number', min: 1 }] },
-  adaptiveavgpool2d: { name: 'nn.AdaptiveAvgPool2d', signature: 'nn.AdaptiveAvgPool2d(size)', category: 'pooling', summary: 'Averages an image into an exact output size.', help: 'Adaptive average pooling chooses its windows automatically so the result always has the output size you request.', params: [{ key: 'output_size', label: 'size', value: '1, 1', type: 'text' }] },
+  adaptiveavgpool2d: { name: 'nn.AdaptiveAvgPool2d', signature: 'nn.AdaptiveAvgPool2d(size)', category: 'pooling', summary: 'Averages an image into an exact output size.', help: 'Enter the output height in the first box and width in the second. Adaptive average pooling averages regions of the image to produce that grid.', params: [{ key: 'output_size', label: 'size', value: [1, 1], type: 'dimensions', axes: ['height', 'width'] }] },
   batchnorm1d: { name: 'nn.BatchNorm1d', signature: 'nn.BatchNorm1d(features)', category: 'normalization', summary: 'Stabilizes batches of feature vectors.', help: 'BatchNorm1d normalizes each feature using statistics from the current mini-batch. <code>num_features</code> should match the feature count.', params: [{ key: 'num_features', label: 'features', value: 16, type: 'number', min: 1 }] },
   batchnorm2d: { name: 'nn.BatchNorm2d', signature: 'nn.BatchNorm2d(features)', category: 'normalization', imageOnly: true, summary: 'Stabilizes batches of image feature maps.', help: 'BatchNorm2d normalizes each image channel using mini-batch statistics. <code>num_features</code> should equal the number of channels.', params: [{ key: 'num_features', label: 'features', value: 16, type: 'number', min: 1 }] },
   layernorm: { name: 'nn.LayerNorm', signature: 'nn.LayerNorm(shape)', category: 'normalization', summary: 'Normalizes features within each example.', help: 'LayerNorm normalizes each example independently across the shape you provide. It also works well with small batches.', params: [{ key: 'normalized_shape', label: 'shape', value: 16, type: 'number', min: 1 }] },
@@ -53,24 +55,24 @@ const tasks = {
   classification: {
     name: 'Numerical classification', icon: icons.numerical, color: '#ffc5d4', description: 'Pick a category from data, like a penguin’s species.', resultLabel: 'Accuracy', chartLabel: 'Accuracy', categories: ['basic', 'activation', 'normalization'],
     datasets: [
-      { id: 'penguins', name: 'Palmer Penguins', description: '3 species · 4 numerical features', inputs: 4, outputs: 3 },
-      { id: 'cancer', name: 'Breast Cancer Wisconsin', description: '2 classes · 30 numerical features · 569 samples', inputs: 30, outputs: 2 },
-      { id: 'titanic', name: 'Titanic Survival', description: '2 classes · mixed passenger features · preprocessed', inputs: 8, outputs: 2 }
+      { id: 'penguins', name: 'Palmer Penguins', description: 'Use bill length, bill depth, flipper length and body mass to predict which of three species a penguin belongs to.', inputs: 4, outputs: 3 },
+      { id: 'cancer', name: 'Breast Cancer Wisconsin', description: 'Use measurements of cell nuclei, such as their size and texture, to classify a sample as benign or malignant. This classroom demo uses simplified examples.', inputs: 30, outputs: 2 },
+      { id: 'titanic', name: 'Titanic Survival', description: 'Use passenger details such as age, ticket class and fare to predict whether a passenger survived the Titanic sinking.', inputs: 8, outputs: 2 }
     ]
   },
   regression: {
-    name: 'Numerical regression', icon: icons.regression, color: '#e0ceff', description: 'Predict a number, like the price of a house.', resultLabel: 'R² score', chartLabel: 'R² score', categories: ['basic', 'activation', 'normalization'],
+    name: 'Numerical regression', icon: icons.regression, color: '#e0ceff', description: 'Predict a number, like the price of a house given information.', resultLabel: 'R² score', chartLabel: 'R² score', categories: ['basic', 'activation', 'normalization'],
     datasets: [
-      { id: 'housing', name: 'California Housing', description: '8 features · predict median house value', inputs: 8, outputs: 1 },
-      { id: 'wine', name: 'Red Wine Quality', description: '11 features · predict a quality score', inputs: 11, outputs: 1 },
-      { id: 'students', name: 'Student Performance', description: '5 features · predict a final performance index', inputs: 5, outputs: 1 }
+      { id: 'housing', name: 'California Housing', description: 'Use neighborhood information such as income, house age and average room count to estimate the median home value in dollars.', inputs: 8, outputs: 1 },
+      { id: 'wine', name: 'Red Wine Quality', description: 'Use chemical measurements such as acidity, alcohol content and sulphates to estimate a red wine’s quality score out of 10.', inputs: 11, outputs: 1 },
+      { id: 'students', name: 'Student Performance', description: 'Use study time, previous scores, sleep and practice tests to estimate a student’s performance score out of 100.', inputs: 5, outputs: 1 }
     ]
   },
   image: {
     name: 'Image classification', icon: icons.image, color: '#bfeee1', description: 'Recognize what’s in a picture, like a handwritten digit.', resultLabel: 'Accuracy', chartLabel: 'Accuracy', categories: ['basic', 'convolution', 'activation', 'pooling', 'normalization'],
     datasets: [
-      { id: 'mnist', name: 'MNIST Digits', description: '10 classes · 28×28 grayscale images', inputs: 1, outputs: 10 },
-      { id: 'cifar10', name: 'CIFAR-10', description: '10 classes · 32×32 RGB images', inputs: 3, outputs: 10 }
+      { id: 'mnist', name: 'MNIST Digits', description: 'Recognize a handwritten digit from 0 to 9. Each original picture is a 28 × 28 grid of grayscale pixels.', inputs: 1, outputs: 10 },
+      { id: 'cifar10', name: 'CIFAR-10', description: 'Sort small color pictures into 10 categories such as cats, ships and airplanes. Each original picture has 32 × 32 pixels with red, green and blue channels.', inputs: 3, outputs: 10 }
     ]
   }
 };
@@ -85,7 +87,15 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const uid = () => `block-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const escapeHTML = value => String(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
-const paramValue = (block, param) => block[param.key] ?? param.value;
+function paramValue(block, param) {
+  const value = block[param.key] ?? param.value;
+  if (param.type !== 'dimensions' || Array.isArray(value)) return value;
+  // Older projects stored sizes as a single comma-separated string.
+  const sizes = String(value).match(/-?\d+/g)?.map(Number);
+  if (!sizes) return param.value;
+  if (param.axes && sizes.length === 1) return [sizes[0], sizes[0]];
+  return sizes;
+}
 
 function renderTaskOptions() {
   paintPieces($('#taskOptions'), Object.entries(tasks).map(([key, task]) => `
@@ -120,13 +130,19 @@ function updateResumeProject() {
 function selectTask(taskKey, saved = null) {
   const task = tasks[taskKey];
   state.task = taskKey;
+  state.datasetTarget = null;
   state.history = [];
   state.projectId = saved?.id ?? uid();
   state.stacks = structuredClone(saved?.stacks ?? []);
+  for (const block of modelLayers()) {
+    for (const param of blockCatalog[block.type].params) {
+      if (param.type === 'dimensions') block[param.key] = paramValue(block, param);
+    }
+  }
   state.view = saved?.view ?? { x: 0, y: 0 };
   $('#projectTitle').value = saved?.title ?? nextProjectName(taskKey);
   state.defaults = {
-    dataset: saved?.dataset || task.datasets[0].id,
+    dataset: null,
     learning_rate: saved?.training?.learning_rate ?? .001,
     epochs: saved?.training?.epochs ?? 20,
     optimizer: saved?.training?.optimizer || 'Adam'
@@ -147,7 +163,7 @@ function selectTask(taskKey, saved = null) {
   saveProject();
 }
 
-const categories = () => ['events', 'control', ...tasks[state.task].categories];
+const categories = () => ['events', 'control', 'datasets', ...tasks[state.task].categories];
 const playIcon = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2l7 4-7 4Z"/></svg>';
 
 function renderCategories() {
@@ -169,6 +185,13 @@ function renderLibrary() {
   const query = $('#blockSearch').value.trim().toLowerCase();
   const groups = categories().map(category => {
     const meta = categoryMeta[category];
+    if (category === 'datasets') {
+      const datasets = tasks[state.task].datasets.filter(d =>
+        `${meta.label} ${d.name}`.toLowerCase().includes(query));
+      if (!datasets.length) return '';
+      return `<section id="group-datasets"><h3>Datasets</h3>
+        ${datasets.map(d => datasetHTML(d, true)).join('')}</section>`;
+    }
     const blocks = Object.entries(blockCatalog).filter(([, block]) =>
       block.category === category && (!block.imageOnly || state.task === 'image') &&
       (!block.classificationOnly || state.task !== 'regression') &&
@@ -191,7 +214,7 @@ function renderLibrary() {
 }
 
 function updateDatasetDetails(control) {
-  const dataset = selectedDataset(control);
+  const dataset = findDataset(control.dataset);
   const { stack } = locateBlock(control.id);
   const layers = stack.blocks.filter(isLayer);
   const first = layers[0], last = layers.at(-1);
@@ -216,13 +239,22 @@ function modelBlockHTML(block, index, blocks) {
   if (block.type === 'control') return controlHTML(block, menu);
   if (event) return `<div class="piece event-block" tabindex="0" data-block-id="${block.id}" style="--piece:${categoryMeta.events.color}">
     ${outlineSVG('hat')}
-    when <button type="button" class="train-chip" disabled>${playIcon} Train</button> clicked
+    ${paletteLabel('train', blockCatalog.train)}
     <button class="help" type="button" data-block-help="train" aria-label="Explain the Train event">?</button>
     ${menu}
   </div>`;
   const item = blockCatalog[block.type];
   const parameters = item.params.map(param => {
     const current = paramValue(block, param);
+    if (param.type === 'dimensions') {
+      const fields = current.map((value, i) => {
+        const label = `${param.label} ${param.axes?.[i] ?? 'dimension ' + (i + 1)}`;
+        return `<input type="number" required step="1" data-param="${param.key}" data-index="${i}"
+          aria-label="${label}" title="${label}" value="${escapeHTML(value)}">`;
+      });
+      return `<span class="parameter dimensions" role="group" aria-label="${param.key}">${param.label}
+        ${fields.join('<span aria-hidden="true">×</span>')}</span>`;
+    }
     const input = param.type === 'select'
       ? `<select data-param="${param.key}">${param.options.map(option => `<option ${option === current ? 'selected' : ''}>${option}</option>`).join('')}</select>`
       : `<input data-param="${param.key}" type="${param.type}" value="${escapeHTML(current)}" ${param.min !== undefined ? `min="${param.min}"` : ''} ${param.max !== undefined ? `max="${param.max}"` : ''} ${param.step !== undefined ? `step="${param.step}"` : ''}>`;
@@ -362,7 +394,28 @@ function bindEvents() {
     $(`#group-${button.dataset.category}`).scrollIntoView({ block: 'start' });
   });
   $('#blockSearch').addEventListener('input', renderLibrary);
+  function explainDataset(event) {
+    const help = event.target.closest('[data-dataset-help]');
+    if (!help) return;
+    const dataset = findDataset(help.dataset.datasetHelp);
+    const inputs = state.task === 'image' ? (dataset.inputs === 1 ? 'image channel' : 'image channels') : 'input features';
+    const outputs = dataset.outputs === 1 ? '1 output' : `${dataset.outputs} classes`;
+    showHelp(help, dataset.name, `${dataset.description}
+      <div class="dataset-details">${dataset.inputs} ${inputs} · ${outputs}</div>`);
+  }
+  $('#blockList').addEventListener('click', explainDataset);
+  $('#networkColumn').addEventListener('click', explainDataset);
   $('#blockList').addEventListener('click', event => {
+    const dataset = event.target.closest('.dataset-name');
+    if (dataset) {
+      const controls = state.stacks.flatMap(s => s.blocks).filter(b => b.type === 'control');
+      const target = controls.find(b => b.id === state.datasetTarget)
+        || controls.find(b => !b.dataset) || controls[0];
+      if (!target) return showToast('Add a “Train model with” block from Control first.');
+      placeDataset(dataset.closest('.dataset-block').dataset.datasetId, target);
+      $('#blockLibrary').classList.remove('open');
+      return;
+    }
     const button = event.target.closest('[data-add-block]') ||
       (!event.target.closest('input, select, label, .help') && event.target.closest('.control-block')?.querySelector('[data-add-block]'));
     const helpButton = event.target.closest('[data-palette-help]');
@@ -381,6 +434,12 @@ function bindEvents() {
   });
   $('#networkColumn').addEventListener('keydown', event => {
     const block = event.target;
+    if (block.matches('.dataset-name') && ['Delete', 'Backspace'].includes(event.key)) {
+      event.preventDefault();
+      const {stack, index} = locateBlock(block.closest('[data-block-id]').dataset.blockId);
+      placeDataset(null, null, stack.blocks[index]);
+      return;
+    }
     if (!block.matches('[data-block-id]')) return;
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
@@ -392,9 +451,10 @@ function bindEvents() {
   });
   $('#networkColumn').addEventListener('click', event => {
     const target = event.target;
-    if (target.closest('.train-chip')) {
-      toggleLab(true);
-      trainModel();
+    if (target.closest('.empty-slot, .dataset-name')) {
+      state.datasetTarget = target.closest('.dataset-slot').dataset.controlId;
+      $('[data-category="datasets"]').click();
+      return;
     }
     if (!target.closest('button, input, select, label')) {
       const block = target.closest('[data-block-id]');
@@ -418,8 +478,20 @@ function bindEvents() {
     const host = event.target.closest('[data-block-id]');
     const block = modelLayers().find(item => item.id === host.dataset.blockId);
     if (!block) return;
+    const {param, index} = input.dataset;
+    if (index !== undefined && !input.checkValidity()) {
+      input.reportValidity();
+      input.value = block[param][index];
+      return;
+    }
     pushHistory();
-    block[input.dataset.param] = input.type === 'number' ? Number(input.value) : input.value;
+    if (index !== undefined) {
+      const sizes = [...block[param]];
+      sizes[index] = input.valueAsNumber;
+      block[param] = sizes;
+    } else {
+      block[param] = input.type === 'number' ? Number(input.value) : input.value;
+    }
     saveProject();
   });
   bindTraining();
@@ -460,7 +532,7 @@ function bindEvents() {
     $('#blockLibrary').classList.toggle('open');
   });
   $('#closeLibraryButton').addEventListener('click', () => $('#blockLibrary').classList.remove('open'));
-  $('#tourButton').addEventListener('click', () => showToast('Drag the dots to pan. Match tabs to snap blocks. Right-click a block for options.'));
+  $('#tourButton').addEventListener('click', () => showToast('Snap Control under Events. Drag a dataset into the blank slot and layers into the opening.'));
   document.addEventListener('keydown', event => {
     if (dialog.open || $('#projectsPage').open) return;
     if (event.key === 'Escape') {

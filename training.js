@@ -3,16 +3,34 @@ function trainingSettings() {
   return state.stacks.flatMap(s => s.blocks).find(b => b.type === 'control') || state.defaults;
 }
 
-function selectedDataset(settings = trainingSettings()) {
-  const datasets = tasks[state.task].datasets;
-  return datasets.find(d => d.id === settings.dataset) || datasets[0];
+function findDataset(id) {
+  return tasks[state.task].datasets.find(d => d.id === id);
+}
+
+function datasetHTML(dataset, palette = false) {
+  return `<div class="dataset-block" data-dataset-id="${dataset.id}" style="--piece:${categoryMeta.datasets.color}">
+    <button type="button" class="dataset-name" aria-label="${palette ? 'Use' : 'Change'} ${dataset.name}">
+      ${icons.datasets}${dataset.name}
+    </button>
+    <button type="button" class="help" data-dataset-help="${dataset.id}" aria-label="Explain ${dataset.name}">?</button>
+  </div>`;
+}
+
+function placeDataset(id, target, source = null) {
+  state.datasetTarget = null;
+  if (target === source || (!source && target?.dataset === id)) return;
+  pushHistory();
+  if (source) source.dataset = null;
+  if (target) {
+    target.dataset = id;
+    updateDatasetDetails(target);
+  }
+  commitWorkspace();
 }
 
 function controlHTML(settings, menu = '') {
   const palette = !menu;
-  const dataset = selectedDataset(settings);
-  const options = tasks[state.task].datasets.map(d =>
-    `<option value="${d.id}" ${d.id === dataset.id ? 'selected' : ''}>${d.name}</option>`).join('');
+  const dataset = findDataset(settings.dataset);
   const optimizers = ['Adam', 'AdamW', 'SGD', 'RMSprop'].map(name =>
     `<option ${name === settings.optimizer ? 'selected' : ''}>${name}</option>`).join('');
   return `<div class="piece control-block ${palette ? 'palette-block' : ''}" style="--piece:${categoryMeta.control.color}"
@@ -22,7 +40,10 @@ function controlHTML(settings, menu = '') {
       ${palette ? '<button type="button" class="add-block" data-add-block="control" aria-label="Add Train model with">Train model with</button>' : '<strong>Train model with</strong>'}
       <button type="button" class="help" ${palette ? 'data-palette-help' : 'data-block-help'}="control" aria-label="Explain training controls">?</button>
     </div>
-    <select data-setting="dataset" aria-label="Dataset" title="${dataset.description}">${options}</select>
+    <div class="dataset-slot" ${palette ? '' : `data-control-id="${settings.id}"`}>
+      ${dataset ? datasetHTML(dataset) : palette ? '' :
+        '<button type="button" class="empty-slot" aria-label="Choose a dataset" title="Drag a dataset here or click to browse datasets"></button>'}
+    </div>
     <div class="control-fields">
       <label>Epochs<input data-setting="epochs" type="number" min="1" max="500" step="1" required value="${settings.epochs}"></label>
       <label>Learning rate<input data-setting="learning_rate" type="number" min="0.00001" max="1" step="any" required value="${settings.learning_rate}"></label>
@@ -49,13 +70,6 @@ function bindTraining() {
     if (!palette) pushHistory();
     else if (trainingSettings() === state.defaults) resetResults();
     settings[key] = field.type === 'number' ? field.valueAsNumber : field.value;
-    if (key === 'dataset') {
-      field.title = selectedDataset(settings).description;
-      if (!palette) {
-        updateDatasetDetails(settings);
-        renderWorkspace();
-      }
-    }
     showSetupHint();
     saveProject();
   }
@@ -84,24 +98,27 @@ function trainingIssue() {
   if (events.length > 1) return 'I found multiple Train events. Keep one to run this model.';
   if (state.stacks.length !== 1) return 'Snap all your blocks under the Train event to make one stack.';
   if (state.stacks[0].blocks[0].type !== 'train') return 'Move “when Train clicked” to the top of your stack.';
-  if (!modelLayers().length) return trainingSettings().type === 'control'
-    ? 'Snap a layer into the orange opening.' : 'Add a layer under the event. Use Control to choose your settings.';
+  const controls = state.stacks[0].blocks.filter(block => block.type === 'control');
+  if (controls.length !== 1 || controls[0] !== state.stacks[0].blocks[1]) {
+    return 'Snap one orange “Train model with” block directly under the Train event.';
+  }
+  if (!findDataset(controls[0].dataset)) return 'Drag a block from Datasets into the blank slot on the orange block.';
+  if (!modelLayers().length) return 'Snap a layer into the orange opening.';
   return '';
 }
 
 function updateTrainButtons() {
   const issue = trainingIssue();
-  for (const button of $$('#trainButton, #networkColumn button.train-chip')) {
-    button.disabled = state.training || !!issue;
-    button.title = issue;
-  }
+  const button = $('#trainButton');
+  button.disabled = state.training || !!issue;
+  button.title = issue;
 }
 
 function showSetupHint() {
   if (state.training || state.hasResults) return;
   const issue = trainingIssue();
   if (issue) return say(issue);
-  say(`Ready to try ${selectedDataset().name}? Press Train model!`);
+  say(`Ready to try ${findDataset(trainingSettings().dataset).name}? Press Train model!`);
 }
 
 // Small illustrative training examples, kept local so the prototype runs offline.

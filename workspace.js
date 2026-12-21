@@ -170,7 +170,7 @@ function moveBlock(id, delta) {
 function addLooseBlock(block) {
   const view = canvasView();
   const x = view.x + 24;
-  const width = block.type === 'linear' ? 520 : 425;
+  const width = block.type === 'linear' || blockCatalog[block.type].params?.some(p => p.type === 'dimensions') ? 520 : 425;
   let y = view.y + 48;
   const occupied = $$('#networkColumn > .stack').map((el, i) => ({
     x: state.stacks[i].x, y: state.stacks[i].y, w: el.offsetWidth, h: el.offsetHeight
@@ -278,46 +278,52 @@ function bindCanvasDrag() {
   }, {passive: false});
 
   function start(event) {
-    if (drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, label, .help, .layer-menu, button.train-chip')) return;
-    const piece = event.target.closest('.piece');
-    const palette = piece?.dataset.blockType;
+    if (drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, label, .help, .layer-menu')) return;
+    const piece = event.target.closest('.dataset-block, .piece');
+    const datasetId = piece?.dataset.datasetId;
+    const palette = !!piece?.closest('#blockList');
     if (!piece && (event.target !== $('#canvasArea') || event.pointerType === 'touch')) return;
     const rect = piece?.getBoundingClientRect();
-    const source = piece && !palette ? locateBlock(piece.dataset.blockId) : null;
+    const source = piece && !palette ? locateBlock(piece.closest('[data-block-id]').dataset.blockId) : null;
     drag = {
-      id: event.pointerId, startX: event.clientX, startY: event.clientY, view: canvasView(),
+      id: event.pointerId, startX: event.clientX, startY: event.clientY, view: canvasView(), datasetId,
       pan: !piece, palette, source, piece, active: false,
       dx: rect && event.clientX - rect.left, dy: rect && event.clientY - rect.top
     };
   }
 
   function lift() {
-    const { palette, source, piece } = drag;
+    const { palette, source, piece, datasetId } = drag;
     drag.active = true;
     canvas.setPointerCapture(drag.id);
     document.body.classList.add('grabbing');
     if (drag.pan) return;
-    const moving = palette ? [createBlock(palette)] : source.stack.blocks.slice(source.index);
     const ghost = document.createElement('div');
     ghost.className = 'stack drag-ghost';
     ghost.style.transform = `scale(${zoom})`;
     ghost.inert = true;
     document.body.append(ghost);
-    paintPieces(ghost, moving.map(modelBlockHTML).join(''));
-    const tail = ghost.lastElementChild;
-    drag.joinHeight = tail.offsetTop + tail.offsetHeight;
+    drag.ghost = ghost;
+    $('#helpPopover').classList.remove('active');
+    if (datasetId) {
+      // A dataset belongs to a slot, never to the layer stack.
+      ghost.innerHTML = datasetHTML(findDataset(datasetId));
+      canvas.classList.add('placing-dataset');
+    } else {
+      drag.moving = palette ? [createBlock(piece.dataset.blockType)] : source.stack.blocks.slice(source.index);
+      paintPieces(ghost, drag.moving.map(modelBlockHTML).join(''));
+      const tail = ghost.lastElementChild;
+      drag.joinHeight = tail.offsetTop + tail.offsetHeight;
+      drag.targets = snapTargets(source, drag.moving);
+    }
     if (palette) {
       drag.dx *= zoom * ghost.offsetWidth / piece.offsetWidth;
       drag.dy *= zoom * ghost.firstElementChild.offsetHeight / piece.offsetHeight;
       $('#blockLibrary').classList.remove('open');
     } else {
-      const label = `Drop to delete ${moving.length} ${moving.length === 1 ? 'block' : 'blocks'}`;
-      $('.library-panel').dataset.dropLabel = mobileLibrary.dataset.dropLabel = label;
       mobileLibrary.classList.add('delete-ready');
-      $('#helpPopover').classList.remove('active');
       for (let el = piece; el; el = el.nextElementSibling) el.classList.add('dragging');
     }
-    Object.assign(drag, { ghost, moving, targets: snapTargets(source, moving) });
   }
 
   function preview() {
@@ -325,14 +331,23 @@ function bindCanvasDrag() {
     const rect = canvas.getBoundingClientRect();
     const view = canvasView();
     // Pointer capture keeps sending events to the canvas even over the library.
+    const underPointer = document.elementFromPoint(clientX, clientY);
     if (drag.source) {
-      const target = document.elementFromPoint(clientX, clientY)?.closest('#blockLibrary, #mobileLibraryButton');
+      const target = underPointer?.closest('#blockLibrary, #mobileLibraryButton');
       drag.deleting = !!target;
       library.classList.toggle('delete-hover', target === library);
       mobileLibrary.classList.toggle('delete-hover', target === mobileLibrary);
       ghost.classList.toggle('deleting', drag.deleting);
     }
     drag.inside = !drag.deleting && clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom;
+    if (drag.datasetId) {
+      drag.slot?.classList.remove('drop-target');
+      drag.slot = underPointer?.closest('.dataset-slot[data-control-id]');
+      drag.slot?.classList.add('drop-target');
+      ghost.classList.toggle('over-slot', !!drag.slot);
+      positionElement(ghost, {x: clientX - dx, y: clientY - dy});
+      return;
+    }
     drag.point = { x: Math.round((clientX - dx - rect.left) / zoom + view.x), y: Math.round((clientY - dy - rect.top) / zoom + view.y) };
     drag.snap?.element.classList.remove('snap-target');
     drag.snap = drag.inside ? nearestSnap(drag.targets, drag.point, drag.joinHeight) : null;
@@ -387,13 +402,25 @@ function bindCanvasDrag() {
       if (event?.type === 'pointerup') move(event);
       cancelAnimationFrame(drag.frame);
       drag.snap?.element.classList.remove('snap-target');
+      drag.slot?.classList.remove('drop-target');
+      canvas.classList.remove('placing-dataset');
       $$('.dragging').forEach(piece => piece.classList.remove('dragging'));
       paintPieces(drag.ghost, '');
       drag.ghost.remove();
       library.classList.remove('delete-hover');
       mobileLibrary.classList.remove('delete-ready', 'delete-hover');
       if (event?.type === 'pointerup') {
-        if (drag.deleting) removeBlock(drag.moving[0].id, drag.moving.length);
+        if (drag.datasetId) {
+          const source = drag.source?.stack.blocks[drag.source.index];
+          if (drag.slot) {
+            const {stack, index} = locateBlock(drag.slot.dataset.controlId);
+            placeDataset(drag.datasetId, stack.blocks[index], source);
+          } else if (drag.deleting) {
+            placeDataset(null, null, source);
+          } else if (drag.inside) {
+            showToast('Drop the dataset into the slot on “Train model with”.');
+          }
+        } else if (drag.deleting) removeBlock(drag.moving[0].id, drag.moving.length);
         else if (drag.inside) dropStack(drag);
       }
     }

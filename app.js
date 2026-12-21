@@ -72,8 +72,8 @@ const tasks = {
   image: {
     name: 'Image classification', icon: icons.image, color: '#bfeee1', description: 'Recognize what’s in a picture, like a handwritten digit.', resultLabel: 'Accuracy', chartLabel: 'Accuracy',
     datasets: [
-      { id: 'mnist', name: 'MNIST Digits', description: 'Recognize a handwritten digit from 0 to 9. Each original picture is a 28 × 28 grid of grayscale pixels.', inputs: 1, outputs: 10 },
-      { id: 'cifar10', name: 'CIFAR-10', description: 'Sort small color pictures into 10 categories such as cats, ships and airplanes. Each original picture has 32 × 32 pixels with red, green and blue channels.', inputs: 3, outputs: 10 }
+      { id: 'mnist', name: 'MNIST Digits', description: '10 classes · 28×28 grayscale images', inputs: 1, outputs: 10 },
+      { id: 'catsdogs', name: 'Cats vs Dogs', description: '2 classes · 64×64 RGB photos', inputs: 3, outputs: 2 }
     ]
   }
 };
@@ -234,12 +234,13 @@ function updateDatasetDetails(control) {
   const { stack } = locateBlock(control.id);
   const layers = stack.blocks.filter(isLayer);
   const first = layers[0], last = layers.at(-1);
+  const FLATTEN = { mnist: 2704, cifar10: 3600, catsdogs: 15376 };
   if (first?.type === 'linear') first.in_features = dataset.inputs;
   if (first?.type === 'conv2d') first.in_channels = dataset.inputs;
   if (last?.type === 'linear') {
     last.out_features = dataset.outputs;
-    if (state.task === 'image' && [2704, 3600].includes(last.in_features)) {
-      last.in_features = dataset.id === 'mnist' ? 2704 : 3600;
+    if (state.task === 'image' && Object.values(FLATTEN).includes(last.in_features)) {
+      last.in_features = FLATTEN[dataset.id];
     }
   }
 }
@@ -293,7 +294,7 @@ function toggleLab(open) {
 }
 
 function modelJSON() {
-  const {dataset, learning_rate, epochs, optimizer} = trainingSettings();
+  const { dataset, learning_rate, epochs, optimizer } = trainingSettings();
   return {
     project: $('#projectTitle').value,
     task: state.task,
@@ -304,7 +305,7 @@ function modelJSON() {
       catalog.params.forEach(param => { params[param.key] = block[param.key] ?? param.value; });
       return { type: catalog.name.replace('nn.', ''), params };
     }),
-    training: {learning_rate, epochs, optimizer}
+    training: { learning_rate, epochs, optimizer }
   };
 }
 
@@ -367,11 +368,11 @@ function drawChart(metricName, limit) {
   svg.innerHTML = `
     <defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c6fff" stop-opacity=".28"/><stop offset="1" stop-color="#4c6fff" stop-opacity="0"/></linearGradient></defs>
     ${guideValues.map(value => {
-      const gy = padY + value * (height - padY * 2);
-      const tick = max - value * (max - min);
-      const label = metricName === 'metric' && state.task !== 'regression' ? Math.round(tick * 100) + '%' : tick.toFixed(2);
-      return `<line x1="${padX}" y1="${gy}" x2="${width - 12}" y2="${gy}" stroke="#e8ebf2" stroke-width="1"/><text x="5" y="${gy + 3}" fill="#8d96aa" font-size="8" stroke="none">${label}</text>`;
-    }).join('')}
+    const gy = padY + value * (height - padY * 2);
+    const tick = max - value * (max - min);
+    const label = metricName === 'metric' && state.task !== 'regression' ? Math.round(tick * 100) + '%' : tick.toFixed(2);
+    return `<line x1="${padX}" y1="${gy}" x2="${width - 12}" y2="${gy}" stroke="#e8ebf2" stroke-width="1"/><text x="5" y="${gy + 3}" fill="#8d96aa" font-size="8" stroke="none">${label}</text>`;
+  }).join('')}
     <polygon points="${area}" fill="url(#chartFill)" stroke="none"/>
     <polyline points="${points}" fill="none" stroke="#4c6fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="${x(data.length - 1)}" cy="${y(data[data.length - 1])}" r="4" fill="#fff" stroke="#4c6fff" stroke-width="2.5"/>
@@ -388,8 +389,8 @@ function openBlockMenu(block) {
   closeBlockMenu();
   const menu = $('.layer-menu', block);
   menu.hidden = false;
-  menu.scrollIntoView({block: 'nearest'});
-  $('button:not(:disabled)', menu).focus({preventScroll: true});
+  menu.scrollIntoView({ block: 'nearest' });
+  $('button:not(:disabled)', menu).focus({ preventScroll: true });
 }
 
 function bindEvents() {
@@ -413,7 +414,7 @@ function bindEvents() {
       $('#blockSearch').value = '';
       renderLibrary();
     }
-    $(`#group-${button.dataset.category}`).scrollIntoView({block: 'start'});
+    $(`#group-${button.dataset.category}`).scrollIntoView({ block: 'start' });
   });
   $('#blockSearch').addEventListener('input', renderLibrary);
   function explainDataset(event) {
@@ -458,7 +459,7 @@ function bindEvents() {
     const block = event.target;
     if (block.matches('.dataset-name') && ['Delete', 'Backspace'].includes(event.key)) {
       event.preventDefault();
-      const {stack, index} = locateBlock(block.closest('[data-block-id]').dataset.blockId);
+      const { stack, index } = locateBlock(block.closest('[data-block-id]').dataset.blockId);
       placeDataset(null, null, stack.blocks[index]);
       return;
     }
@@ -480,7 +481,7 @@ function bindEvents() {
     }
     if (!target.closest('button, input, select, label')) {
       const block = target.closest('[data-block-id]');
-      block?.focus({preventScroll: true});
+      block?.focus({ preventScroll: true });
       if (block && event.pointerType === 'touch') openBlockMenu(block);
     }
     const move = target.closest('[data-move]');
@@ -500,7 +501,7 @@ function bindEvents() {
     const host = event.target.closest('[data-block-id]');
     const block = modelLayers().find(item => item.id === host.dataset.blockId);
     if (!block) return;
-    const {param, index} = input.dataset;
+    const { param, index } = input.dataset;
     if (index !== undefined && !input.checkValidity()) {
       input.reportValidity();
       input.value = block[param][index];
@@ -532,7 +533,7 @@ function bindEvents() {
     state.stacks = [];
     state.history = [];
     resetResults();
-    renderWorkspace({x: 0, y: 0});
+    renderWorkspace({ x: 0, y: 0 });
     saveProject();
     showToast('Workspace cleared');
   });
@@ -554,6 +555,7 @@ function bindEvents() {
     $('#blockLibrary').classList.toggle('open');
   });
   $('#closeLibraryButton').addEventListener('click', () => $('#blockLibrary').classList.remove('open'));
+  $('#tourButton').addEventListener('click', () => showToast('Drag the dots to pan. Match tabs to snap blocks. Click the ? on a block to see what it does.'));
   document.addEventListener('keydown', event => {
     if ($('dialog[open]') || !$('#accountPage').hidden) return;
     if (event.key === 'Escape') {

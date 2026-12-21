@@ -84,10 +84,22 @@ def train(spec, seed=0):
         examples = [[round(v, 3) for v in row] for row in raw]
     else:
         examples = picks.tolist()  # image examples are indices into the test set
+    images = None
+    if xv.dim() == 4:                                    # image datasets only
+        import base64, io
+        from PIL import Image
+        images = []
+        for i in picks.tolist():
+            pixels = (xv[i].permute(1, 2, 0).numpy() * 255).astype('uint8')
+            if pixels.shape[2] == 1:
+                pixels = pixels[:, :, 0]                 # MNIST is grayscale
+            buffer = io.BytesIO()
+            Image.fromarray(pixels).save(buffer, 'PNG')
+            images.append('data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode())
     if classification:
         actual = [int(v) for v in yv[picks]]
     else:
         actual = [float(v) * info.get('y_std', 1) + info.get('y_mean', 0) for v in yv[picks]]
-    yield {'type': 'done', 'feature_names': feature_names, 'examples': examples, 'actual': actual,
+    yield {'type': 'done', 'feature_names': feature_names, 'examples': examples, 'images': images, 'actual': actual,
            'class_names': datasets.CLASS_NAMES.get(spec['dataset']), 'seconds': time.perf_counter() - started,
            'loss': test_loss, 'metric': test_metric, '_trained': trained}

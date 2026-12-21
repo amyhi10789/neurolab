@@ -68,7 +68,7 @@ def load_iris():
     return _tabular(data.data, data.target, True) + (names,)
 
 def load_penguins():
-    df = _csv('penguins.csv', 'https://raw.githubusercontent.com/mwaskom/seaborn-data/master/penguins.csv').dropna()
+    df = _csv('penguins_clean.csv', 'https://raw.githubusercontent.com/mwaskom/seaborn-data/master/penguins.csv').dropna()
     cols = ['bill_length_mm', 'bill_depth_mm', 'flipper_length_mm', 'body_mass_g']
     y = df['species'].astype('category').cat.codes
     return _tabular(df[cols].values, y.values, True) + (cols,)
@@ -107,21 +107,64 @@ def _images(name):
         out += [x, y]
     return (*out, {}, None)
 
+CATSDOGS_SIZE = 64   # every photo is resized to 64x64 so a CNN gets one fixed shape
+
+def _read_folder(folder, size):
+    from PIL import Image
+    images = []
+    for path in sorted(folder.iterdir()):
+        if path.suffix.lower() not in ('.jpg', '.jpeg', '.png'):
+            continue
+        try:
+            with Image.open(path) as im:
+                images.append(np.asarray(im.convert('RGB').resize((size, size))))
+        except Exception:
+            continue   # a few files in this dataset are corrupt: skip them
+    return images
+
+
+def load_catsdogs():
+    from pathlib import Path
+    root = Path(DATA_DIR) / 'catsdogs'
+    cache = root / f'cache_{CATSDOGS_SIZE}.npz'   # delete this file if you add or remove images
+    if not cache.exists():
+        folders = {p.name.lower(): p for p in root.rglob('*') if p.is_dir()}
+        if 'cat' not in folders or 'dog' not in folders:
+            raise FileNotFoundError('Put the images in data/catsdogs/Cat and data/catsdogs/Dog.')
+        cats = _read_folder(folders['cat'], CATSDOGS_SIZE)
+        dogs = _read_folder(folders['dog'], CATSDOGS_SIZE)
+        n = min(len(cats), len(dogs))               # equal counts keep the classes balanced
+        np.savez_compressed(cache, x=np.stack(cats[:n] + dogs[:n]), y=np.array([0] * n + [1] * n))
+    saved = np.load(cache)
+    x, y = saved['x'], saved['y']
+    rng = np.random.default_rng(SEED)
+    train, test = [], []
+    for c in (0, 1):
+        idx = rng.permutation(np.flatnonzero(y == c))
+        n_test = min(200, len(idx) // 6)            # test images never appear in training
+        test.append(idx[:n_test])
+        train.append(idx[n_test:n_test + 1000])
+    train, test = rng.permutation(np.concatenate(train)), rng.permutation(np.concatenate(test))
+
+    def tensors(idx):
+        images = torch.as_tensor(x[idx], dtype=torch.float32) / 255
+        return images.permute(0, 3, 1, 2).contiguous(), torch.as_tensor(y[idx], dtype=torch.long)
+    return (*tensors(train), *tensors(test), {}, None)
 
 LOADERS = {
     'iris': load_iris, 'penguins': load_penguins, 'titanic': load_titanic,
     'housing': load_housing, 'students': load_students,
-    'mnist': lambda: _images('mnist'), 'cifar10': lambda: _images('cifar10'),
+    'mnist': lambda: _images('mnist'), 'catsdogs': load_catsdogs
 }
-CLASSES = {'iris': 3, 'penguins': 3, 'titanic': 2, 'mnist': 10, 'cifar10': 10}
+CLASSES = {'iris': 3, 'penguins': 3, 'titanic': 2, 'mnist': 10, 'catsdogs': 2}
 # Input shape per example, so /validate can check a model without loading (or downloading) data.
 SHAPES = {'iris': (4,), 'penguins': (4,), 'titanic': (7,), 'housing': (8,),
-          'students': (5,), 'mnist': (1, 28, 28), 'cifar10': (3, 32, 32)}
+          'students': (5,), 'mnist': (1, 28, 28), 'catsdogs': (3, CATSDOGS_SIZE, CATSDOGS_SIZE)}
 CLASS_NAMES = {
     'iris': ['setosa', 'versicolor', 'virginica'], 'penguins': ['Adelie', 'Chinstrap', 'Gentoo'],
     'titanic': ['did not survive', 'survived'],
     'mnist': [str(i) for i in range(10)],
-    'cifar10': ['airplane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse', 'ship', 'truck'],
+    'catsdogs': ['cat', 'dog']
 }
 _cache = {}
 

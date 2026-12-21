@@ -1,0 +1,96 @@
+"""Turn the frontend's model JSON into a torch.nn.Sequential."""
+import torch
+from torch import nn
+
+
+def _tuple(text):
+    """Accept the canvas's individual size fields and older comma-separated sizes."""
+    if isinstance(text, (list, tuple)):
+        return tuple(int(part) for part in text)
+    if isinstance(text, (int, float)):
+        return (int(text),)
+    return tuple(int(part) for part in str(text).replace('(', '').replace(')', '').split(',') if part.strip())
+
+
+# JSON type name -> function(params) -> nn.Module. Keys match blockCatalog in app.js.
+LAYERS = {
+    'Linear': lambda p: nn.Linear(int(p['in_features']), int(p['out_features'])),
+    'Identity': lambda p: nn.Identity(),
+    'Flatten': lambda p: nn.Flatten(),
+    'Unflatten': lambda p: nn.Unflatten(int(p['dim']), _tuple(p['unflattened_size'])),
+    'Conv2d': lambda p: nn.Conv2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size'])),
+    'ConvTranspose2d': lambda p: nn.ConvTranspose2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size'])),
+    'ReLU': lambda p: nn.ReLU(),
+    'LeakyReLU': lambda p: nn.LeakyReLU(float(p['negative_slope'])),
+    'Sigmoid': lambda p: nn.Sigmoid(),
+    'Tanh': lambda p: nn.Tanh(),
+    'Softmax': lambda p: nn.Softmax(dim=int(p['dim'])),
+    'GELU': lambda p: nn.GELU(approximate=p['approximate']),
+    'ELU': lambda p: nn.ELU(alpha=float(p['alpha'])),
+    'MaxPool2d': lambda p: nn.MaxPool2d(int(p['kernel_size'])),
+    'AvgPool2d': lambda p: nn.AvgPool2d(int(p['kernel_size'])),
+    'AdaptiveAvgPool2d': lambda p: nn.AdaptiveAvgPool2d(_tuple(p['output_size'])),
+    'BatchNorm1d': lambda p: nn.BatchNorm1d(int(p['num_features'])),
+    'BatchNorm2d': lambda p: nn.BatchNorm2d(int(p['num_features'])),
+    'LayerNorm': lambda p: nn.LayerNorm(int(p['normalized_shape'])),
+    'Dropout': lambda p: nn.Dropout(float(p['p'])),
+    'Dropout2d': lambda p: nn.Dropout2d(float(p['p'])),
+}
+
+
+class ModelError(ValueError):
+    """A problem a student can fix, phrased so it can be shown directly."""
+
+
+def build_model(layers):
+    modules = []
+    for i, spec in enumerate(layers, start=1):
+        kind = spec.get('type')
+        if kind not in LAYERS:
+            raise ModelError(f'Layer {i}: unknown layer type "{kind}".')
+        try:
+            modules.append(LAYERS[kind](spec.get('params', {})))
+        except (KeyError, TypeError, ValueError) as error:
+            raise ModelError(f'Layer {i} ({kind}) has invalid settings: {error}') from error
+    if not modules:
+        raise ModelError('Add at least one layer to train.')
+    return nn.Sequential(*modules)
+
+
+def split_final_softmax(model):
+    """CrossEntropyLoss applies softmax itself, so train on the logits.
+
+    Returns (model_for_training, has_softmax). The Softmax is re-applied for
+    predictions so students still see probabilities.
+    """
+    if isinstance(model[-1], nn.Softmax):
+        return nn.Sequential(*list(model.children())[:-1]), True
+    return model, False
+
+
+def check_shapes(model, sample_shape, outputs):
+    """Run one dummy batch so shape mistakes become readable errors."""
+    model.eval()
+    # Batch of 2 so BatchNorm doesn't complain about a single sample.
+    x = torch.zeros(2, *sample_shape)
+    for i, layer in enumerate(model, start=1):
+        name = layer.__class__.__name__
+        if isinstance(layer, nn.Linear) and x.shape[-1] != layer.in_features:
+            raise ModelError(
+                f'Layer {i} (Linear) expects {layer.in_features} inputs but receives '
+                f'{x.shape[-1]}. Set its in_features to {x.shape[-1]}.')
+        if isinstance(layer, (nn.Conv2d, nn.BatchNorm2d)) and x.dim() == 4:
+            want = layer.in_channels if isinstance(layer, nn.Conv2d) else layer.num_features
+            if x.shape[1] != want:
+                raise ModelError(
+                    f'Layer {i} ({name}) expects {want} channel(s) but receives {x.shape[1]}.')
+        try:
+            x = layer(x)
+        except Exception as error:
+            raise ModelError(
+                f'Layer {i} ({layer.__class__.__name__}) can\'t accept data of shape '
+                f'{tuple(x.shape[1:])}: {str(error).splitlines()[0]}') from error
+    if x.dim() != 2 or x.shape[1] != outputs:
+        raise ModelError(
+            f'The last layer outputs {tuple(x.shape[1:])} but this dataset needs {outputs} '
+            f'value{"s" if outputs != 1 else ""} per example.')

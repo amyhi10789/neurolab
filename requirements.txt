@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+torch
+torchvision
+scikit-learn
+pandas

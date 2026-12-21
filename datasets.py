@@ -1,0 +1,154 @@
+"""Load each dataset as tensors: (x_train, y_train, x_test, y_test, info)."""
+import os
+import numpy as np
+import torch
+
+DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
+SEED = 0
+MAX_IMAGE_TRAIN = 10_000  # keeps CPU training of image models to seconds, not minutes
+
+
+def _split(x, y, classification, test_fraction=0.2):
+    rng = np.random.default_rng(SEED)
+    if classification:
+        train, test = [], []
+        for c in np.unique(y):
+            idx = rng.permutation(np.flatnonzero(y == c))
+            cut = int(round(len(idx) * (1 - test_fraction)))
+            train.append(idx[:cut])
+            test.append(idx[cut:])
+        train = rng.permutation(np.concatenate(train))
+        test = rng.permutation(np.concatenate(test))
+    else:
+        order = rng.permutation(len(x))
+        cut = int(len(x) * (1 - test_fraction))
+        train, test = order[:cut], order[cut:]
+    return x[train], y[train], x[test], y[test]
+
+
+def _tabular(x, y, classification):
+    """Standardize features using training statistics only."""
+    x = np.asarray(x, dtype=np.float32)
+    y = np.asarray(y, dtype=np.float32 if not classification else np.int64)
+    xt, yt, xv, yv = _split(x, y, classification)
+    mean, std = xt.mean(0), xt.std(0) + 1e-8
+    info = {'mean': mean, 'std': std}
+    if not classification:
+        info['y_mean'], info['y_std'] = float(yt.mean()), float(yt.std() + 1e-8)
+        yt = (yt - info['y_mean']) / info['y_std']
+        yv = (yv - info['y_mean']) / info['y_std']
+        yt, yv = yt[:, None], yv[:, None]
+    return (torch.tensor((xt - mean) / std), torch.tensor(yt),
+            torch.tensor((xv - mean) / std), torch.tensor(yv), info)
+
+def standardize(values, info):
+    """Turn one row of raw feature values into model input (same steps as training)."""
+    x = np.array(values, dtype=np.float32)
+    return torch.tensor((x - info['mean']) / info['std'])
+
+def _csv(name, url=None):
+    import pandas as pd
+    path = os.path.join(DATA_DIR, name)
+    if os.path.exists(path):
+        return pd.read_csv(path)
+    if url is None:
+        raise FileNotFoundError(f'Put {name} in {DATA_DIR} to use this dataset.')
+    frame = pd.read_csv(url)
+    frame.to_csv(path, index=False)  # cache so we only download once
+    return frame
+
+
+# ---------------------------------------------------------------- classification
+
+def load_iris():
+    """150 flowers, 4 measurements, 3 species. Stratified split -> exactly 40/10 per class."""
+    from sklearn.datasets import load_iris as sk_iris
+    data = sk_iris()
+    names = [n.replace(' (cm)', '') for n in data.feature_names]
+    return _tabular(data.data, data.target, True) + (names,)
+
+def load_cancer():
+    from sklearn.datasets import load_breast_cancer
+    data = load_breast_cancer()
+    return _tabular(data.data, data.target, True) + (data.feature_names.tolist(),)
+
+
+def load_penguins():
+    df = _csv('penguins.csv', 'https://raw.githubusercontent.com/mwaskom/seaborn-data/master/penguins.csv').dropna()
+    cols = ['bill_length_mm', 'bill_depth_mm', 'flipper_length_mm', 'body_mass_g']
+    y = df['species'].astype('category').cat.codes
+    return _tabular(df[cols].values, y.values, True) + (cols,)
+
+
+def load_titanic():
+    df = _csv('titanic_clean.csv')
+    cols = ['PassengerId', 'Pclass', 'Sex', 'Age', 'SibSp', 'Parch', 'Fare']
+    return _tabular(df[cols].values, df['Survived'].values, True) + (cols,)
+
+def load_housing():
+    from sklearn.datasets import fetch_california_housing
+    data = fetch_california_housing()
+    # California housing targets are in units of $100,000. Display dollars in the UI.
+    return _tabular(data.data, data.target * 100_000, False) + (data.feature_names,)
+
+
+def load_wine():
+    import pandas as pd
+    path = os.path.join(DATA_DIR, 'winequality-red.csv')
+    if not os.path.exists(path):
+        url = 'https://archive.ics.uci.edu/ml/machine-learning-databases/wine-quality/winequality-red.csv'
+        pd.read_csv(url, sep=';').to_csv(path, index=False)
+    df = pd.read_csv(path, sep=None, engine='python')
+    cols = [c for c in df.columns if c != 'quality']
+    return _tabular(df[cols].values, df['quality'].values, False) + (cols,)
+
+
+def load_students():
+    # Kaggle's "Student Performance" CSV can't be downloaded without an account.
+    df = _csv('Student_Performance_clean.csv')
+    target = 'Performance Index'
+    x = df.drop(columns=[target]).replace({'Yes': 1, 'No': 0})
+    return _tabular(x.values.astype(np.float32), df[target].values, False) + (list(x.columns),)
+
+
+def _images(name):
+    from torchvision import datasets, transforms
+    cls = {'mnist': datasets.MNIST, 'cifar10': datasets.CIFAR10}[name]
+    to_tensor = transforms.ToTensor()
+    out = []
+    for train in (True, False):
+        ds = cls(DATA_DIR, train=train, download=True, transform=to_tensor)
+        limit = MAX_IMAGE_TRAIN if train else MAX_IMAGE_TRAIN // 5
+        x = torch.stack([ds[i][0] for i in range(min(limit, len(ds)))])
+        y = torch.tensor([ds[i][1] for i in range(min(limit, len(ds)))])
+        out += [x, y]
+    return (*out, {}, None)
+
+
+LOADERS = {
+    'iris': load_iris, 'penguins': load_penguins, 'titanic': load_titanic,
+    'cancer': load_cancer, 'housing': load_housing, 'students': load_students, 'wine': load_wine,
+    'mnist': lambda: _images('mnist'), 'cifar10': lambda: _images('cifar10'),
+}
+CLASSES = {'iris': 3, 'penguins': 3, 'cancer': 2, 'titanic': 2, 'mnist': 10, 'cifar10': 10}
+# Input shape per example, so /validate can check a model without loading (or downloading) data.
+SHAPES = {'iris': (4,), 'penguins': (4,), 'titanic': (7,), 'housing': (8,),
+          'students': (5,), 'wine': (11,), 'cancer': (30,), 'mnist': (1, 28, 28), 'cifar10': (3, 32, 32)}
+CLASS_NAMES = {
+    'iris': ['setosa', 'versicolor', 'virginica'], 'penguins': ['Adelie', 'Chinstrap', 'Gentoo'],
+    'titanic': ['did not survive', 'survived'],
+    'cancer': ['malignant', 'benign'],
+    'mnist': [str(i) for i in range(10)],
+    'cifar10': ['airplane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse', 'ship', 'truck'],
+}
+_cache = {}
+
+
+def load(dataset_id):
+    if dataset_id not in LOADERS:
+        raise ValueError(f'Unknown dataset "{dataset_id}".')
+    if dataset_id not in _cache:
+        _cache[dataset_id] = LOADERS[dataset_id]()
+    xt, yt, xv, yv, info, feature_names = _cache[dataset_id]
+    outputs = CLASSES.get(dataset_id, 1)
+    return xt, yt, xv, yv, info, feature_names, outputs

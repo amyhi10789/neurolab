@@ -131,7 +131,7 @@ function renderWorkspace(view = canvasView()) {
   [...column.children].forEach((element, i) => positionElement(element, state.stacks[i]));
   sizeCanvas(view);
   const count = modelLayers().length;
-  $('#modelSummary').textContent = `${count} ${count === 1 ? 'layer' : 'layers'} · Simulated training`;
+  $('#modelSummary').textContent = `${count} ${count === 1 ? 'layer' : 'layers'} · PyTorch training`;
   updateTrainButtons();
   if (!state.training && !state.hasResults) showSetupHint();
   updateUndo();

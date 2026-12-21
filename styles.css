@@ -289,7 +289,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round;
 .buddy { transform-origin: 37px 91px; animation: breathe 2.9s ease-in-out infinite }
 .buddy-head { transform-origin: 37px 43px; animation: tilt 5s ease-in-out infinite }
 .buddy-eyes { transform-origin: 37px 28px; animation: blink 4.3s infinite }
-.wave { transform-origin: 58px 51px; animation: wave 3.8s ease-in-out infinite }
+.wave { transform-origin: 58px 51px; animation: none}
 .thinking .buddy, .thinking .shadow { animation-duration: .85s }
 .thinking .wave { animation-duration: 1s }
 @keyframes breathe { 50% { transform: scaleY(.966) } }

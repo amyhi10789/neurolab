@@ -2,90 +2,30 @@
 const SNAP_DISTANCE = 26;
 const GUTTER = 880;
 const JOIN = 2; // adjoining outlines share a stroke
-const ZOOM_STEPS = [.1, .25, .5, .67, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2];
-let zoom = 1;
 let origin = { x: 0, y: 0 };
 
-// Blocks and saved views use unscaled coordinates. Scroll offsets and the
-// canvas origin are in screen pixels, as are pointer and drag preview positions.
 function canvasView() {
   const canvas = $('#canvas');
-  return { x: (canvas.scrollLeft - origin.x) / zoom, y: (canvas.scrollTop - origin.y) / zoom, zoom };
-}
-
-function blockBounds() {
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  $$('#networkColumn > .stack').forEach((element, i) => {
-    const {x, y, blocks} = state.stacks[i];
-    left = Math.min(left, x);
-    top = Math.min(top, y - (blocks[0].type === 'train' ? 16 : 0));
-    right = Math.max(right, x + element.offsetWidth);
-    bottom = Math.max(bottom, y + element.offsetHeight + 9);
-  });
-  return {left, top, right, bottom};
+  return { x: canvas.scrollLeft - origin.x, y: canvas.scrollTop - origin.y };
 }
 
 function sizeCanvas(view = canvasView()) {
   const canvas = $('#canvas');
-  zoom = view.zoom || 1;
-  const bounds = blockBounds();
-  const x = view.x * zoom, y = view.y * zoom;
-  origin = {
-    x: Math.max(GUTTER - Math.min(0, bounds.left * zoom), -x),
-    y: Math.max(GUTTER - Math.min(0, bounds.top * zoom), -y)
-  };
+  let left = 0, top = 0, right = canvas.clientWidth, bottom = canvas.clientHeight;
+  $$('#networkColumn > .stack').forEach((element, i) => {
+    const { x, y } = state.stacks[i];
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + element.offsetWidth);
+    bottom = Math.max(bottom, y + element.offsetHeight);
+  });
+  // Grow in whole grid increments so the dots stay aligned when moving left or up.
+  origin = { x: GUTTER - Math.floor(left / 22) * 22, y: GUTTER - Math.floor(top / 22) * 22 };
   const area = $('#canvasArea');
-  const width = Math.max(canvas.clientWidth, bounds.right * zoom) + GUTTER;
-  const height = Math.max(canvas.clientHeight, bounds.bottom * zoom) + GUTTER;
-  area.style.width = `${origin.x + Math.max(width, x + canvas.clientWidth)}px`;
-  area.style.height = `${origin.y + Math.max(height, y + canvas.clientHeight)}px`;
-  canvas.scrollTo(x + origin.x, y + origin.y);
-  // Keep subpixel precision when the browser rounds scroll offsets during a pinch.
-  origin = {x: canvas.scrollLeft - x, y: canvas.scrollTop - y};
-  const grid = Math.max(11, 22 * zoom);
-  area.style.backgroundSize = `${grid}px ${grid}px`;
-  area.style.backgroundPosition = `${origin.x}px ${origin.y}px`;
+  area.style.width = `${origin.x + right + GUTTER}px`;
+  area.style.height = `${origin.y + bottom + GUTTER}px`;
   positionElement($('#networkColumn'), origin);
-  $('#networkColumn').style.transform = `scale(${zoom})`;
-  $('#zoomReset').textContent = `${Math.round(zoom * 100)}%`;
-  $('#zoomOut').disabled = zoom <= ZOOM_STEPS[0];
-  $('#zoomIn').disabled = zoom >= ZOOM_STEPS.at(-1);
-}
-
-function zoomWorkspace(next, pointer) {
-  if (!next || next === zoom) return;
-  const canvas = $('#canvas');
-  const view = canvasView();
-  const rect = canvas.getBoundingClientRect();
-  const x = pointer ? pointer.clientX - rect.left : canvas.clientWidth / 2;
-  const y = pointer ? pointer.clientY - rect.top : canvas.clientHeight / 2;
-  // Keep the same canvas point beneath the cursor, or the center for toolbar actions.
-  const shift = 1 / zoom - 1 / next;
-  sizeCanvas({x: view.x + x * shift, y: view.y + y * shift, zoom: next});
-  if (!pointer) return saveProject();
-  clearTimeout(saveProject.timer);
-  saveProject.timer = setTimeout(saveProject, 180);
-}
-
-function centerWorkspace() {
-  const canvas = $('#canvas');
-  if (!state.stacks.length) {
-    sizeCanvas({x: 0, y: 0, zoom: 1});
-  } else {
-    const {left, top, right, bottom} = blockBounds();
-    const width = canvas.clientWidth;
-    const height = Math.max(1, canvas.clientHeight - $('.view-controls').offsetHeight - 20);
-    const fit = Math.min((width - 40) / (right - left), (height - 40) / (bottom - top));
-    const next = Math.max(.01, Math.min(zoom, Math.floor(fit * 100) / 100));
-    // Only shift the center up if the bottom of the stack would reach the controls.
-    const centerY = Math.min(canvas.clientHeight / 2, height - 20 - (bottom - top) * next / 2);
-    sizeCanvas({
-      x: (left + right - width / next) / 2,
-      y: (top + bottom) / 2 - centerY / next,
-      zoom: next
-    });
-  }
-  saveProject();
+  canvas.scrollTo(view.x + origin.x, view.y + origin.y);
 }
 
 function positionElement(element, { x, y }) {
@@ -131,7 +71,7 @@ function renderWorkspace(view = canvasView()) {
   [...column.children].forEach((element, i) => positionElement(element, state.stacks[i]));
   sizeCanvas(view);
   const count = modelLayers().length;
-  $('#modelSummary').textContent = `${count} ${count === 1 ? 'layer' : 'layers'} · Simulated training`;
+  $('#modelSummary').textContent = `${count} ${count === 1 ? 'layer' : 'layers'} · PyTorch training`;
   updateTrainButtons();
   if (!state.training && !state.hasResults) showSetupHint();
   updateUndo();
@@ -170,13 +110,12 @@ function moveBlock(id, delta) {
 function addLooseBlock(block) {
   const view = canvasView();
   const x = view.x + 24;
-  const width = block.type === 'linear' ? 520 : 425;
   let y = view.y + 48;
   const occupied = $$('#networkColumn > .stack').map((el, i) => ({
     x: state.stacks[i].x, y: state.stacks[i].y, w: el.offsetWidth, h: el.offsetHeight
   })).sort((a, b) => a.y - b.y);
   for (const box of occupied) {
-    if (box.x < x + width + 20 && box.x + box.w > x - 20 && box.y < y + (block.type === 'control' ? 280 : 155) && box.y + box.h > y - 48) {
+    if (box.x < x + 445 && box.x + box.w > x - 20 && box.y < y + (block.type === 'control' ? 280 : 155) && box.y + box.h > y - 48) {
       y = box.y + box.h + 48;
     }
   }
@@ -242,40 +181,6 @@ function bindCanvasDrag() {
   const mobileLibrary = $('#mobileLibraryButton');
   let drag = null;
   new ResizeObserver(() => sizeCanvas()).observe(canvas);
-  $('#zoomOut').addEventListener('click', () => zoomWorkspace(ZOOM_STEPS.findLast(step => step < zoom)));
-  $('#zoomIn').addEventListener('click', () => zoomWorkspace(ZOOM_STEPS.find(step => step > zoom)));
-  $('#zoomReset').addEventListener('click', () => zoomWorkspace(1));
-  $('#centerWorkspace').addEventListener('click', centerWorkspace);
-
-  function pinch(event, factor) {
-    event.preventDefault();
-    if (drag || !(factor > 0)) return;
-    // Center can fit very large projects below the usual minimum.
-    const min = Math.min(zoom, ZOOM_STEPS[0]);
-    zoomWorkspace(Math.max(min, Math.min(ZOOM_STEPS.at(-1), zoom * factor)), event);
-  }
-
-  // Safari reports cumulative gesture scales. Other browsers send Ctrl+wheel.
-  let gestureScale = null;
-  canvas.addEventListener('gesturestart', event => {
-    event.preventDefault();
-    gestureScale = event.scale;
-  }, {passive: false});
-  canvas.addEventListener('gesturechange', event => {
-    if (gestureScale === null) return;
-    pinch(event, event.scale / gestureScale);
-    gestureScale = event.scale;
-  }, {passive: false});
-  canvas.addEventListener('gestureend', event => {
-    event.preventDefault();
-    gestureScale = null;
-  }, {passive: false});
-  canvas.addEventListener('wheel', event => {
-    if (!event.ctrlKey) return;
-    if (gestureScale !== null) return event.preventDefault();
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
-    pinch(event, Math.exp(-event.deltaY * unit / 100));
-  }, {passive: false});
 
   function start(event) {
     if (drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, label, .help, .layer-menu, button.train-chip')) return;
@@ -300,15 +205,14 @@ function bindCanvasDrag() {
     const moving = palette ? [createBlock(palette)] : source.stack.blocks.slice(source.index);
     const ghost = document.createElement('div');
     ghost.className = 'stack drag-ghost';
-    ghost.style.transform = `scale(${zoom})`;
     ghost.inert = true;
     document.body.append(ghost);
     paintPieces(ghost, moving.map(modelBlockHTML).join(''));
     const tail = ghost.lastElementChild;
     drag.joinHeight = tail.offsetTop + tail.offsetHeight;
     if (palette) {
-      drag.dx *= zoom * ghost.offsetWidth / piece.offsetWidth;
-      drag.dy *= zoom * ghost.firstElementChild.offsetHeight / piece.offsetHeight;
+      drag.dx *= ghost.offsetWidth / piece.offsetWidth;
+      drag.dy *= ghost.firstElementChild.offsetHeight / piece.offsetHeight;
       $('#blockLibrary').classList.remove('open');
     } else {
       const label = `Drop to delete ${moving.length} ${moving.length === 1 ? 'block' : 'blocks'}`;
@@ -333,13 +237,13 @@ function bindCanvasDrag() {
       ghost.classList.toggle('deleting', drag.deleting);
     }
     drag.inside = !drag.deleting && clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom;
-    drag.point = { x: Math.round((clientX - dx - rect.left) / zoom + view.x), y: Math.round((clientY - dy - rect.top) / zoom + view.y) };
+    drag.point = { x: Math.round(clientX - dx - rect.left + view.x), y: Math.round(clientY - dy - rect.top + view.y) };
     drag.snap?.element.classList.remove('snap-target');
     drag.snap = drag.inside ? nearestSnap(drag.targets, drag.point, drag.joinHeight) : null;
     drag.snap?.element.classList.add('snap-target');
     ghost.classList.toggle('snapped', !!drag.snap);
     const pos = drag.snap || drag.point;
-    positionElement(ghost, { x: (pos.x - view.x) * zoom + rect.left, y: (pos.y - view.y) * zoom + rect.top });
+    positionElement(ghost, { x: pos.x + rect.left - view.x, y: pos.y + rect.top - view.y });
   }
 
   function edgeScroll() {
@@ -373,7 +277,7 @@ function bindCanvasDrag() {
       if (!drag.pan) drag.frame = requestAnimationFrame(edgeScroll);
     }
     if (drag.pan) {
-      canvas.scrollTo(drag.view.x * zoom + origin.x - dx, drag.view.y * zoom + origin.y - dy);
+      canvas.scrollTo(drag.view.x + origin.x - dx, drag.view.y + origin.y - dy);
       return;
     }
     drag.clientX = event.clientX;

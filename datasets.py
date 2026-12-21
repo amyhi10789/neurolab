@@ -44,10 +44,19 @@ def _csv(name, url=None):
     return frame
 
 
-def load_cancer():
-    from sklearn.datasets import load_breast_cancer
-    data = load_breast_cancer()
-    return _tabular(data.data, data.target, True) + (data.feature_names.tolist(),)
+# ---------------------------------------------------------------- classification
+
+def load_iris():
+    """150 flowers, 4 measurements, 3 species. Stratified split -> exactly 40/10 per class."""
+    from sklearn.datasets import load_iris as sk_iris
+    data = sk_iris()
+    names = [n.replace(' (cm)', '') for n in data.feature_names]
+    return _tabular(data.data, data.target, True) + (names,)
+
+# def load_cancer():
+#     from sklearn.datasets import load_breast_cancer
+#     data = load_breast_cancer()
+#     return _tabular(data.data, data.target, True) + (data.feature_names.tolist(),)
 
 
 def load_penguins():
@@ -72,15 +81,17 @@ def load_housing():
     return _tabular(data.data, data.target, False) + (data.feature_names,)
 
 
-def load_wine():
-    import pandas as pd
-    path = os.path.join(DATA_DIR, 'winequality-red.csv')
-    if not os.path.exists(path):
-        pd.read_csv('https://archive.ics.uci.edu/ml/machine-learning-databases/wine-quality/winequality-red.csv',
-                    sep=';').to_csv(path, index=False)
-    df = pd.read_csv(path)
-    cols = [c for c in df.columns if c != 'quality']
-    return _tabular(df[cols].values, df['quality'].values, False) + (cols,)
+# def load_wine():
+#     import pandas as pd
+#     path = _find('winequality-red.csv')
+#     if not path:
+#         os.makedirs(DATA_DIR, exist_ok=True)
+#         path = os.path.join(DATA_DIR, 'winequality-red.csv')
+#         pd.read_csv('https://archive.ics.uci.edu/ml/machine-learning-databases/wine-quality/winequality-red.csv',
+#                     sep=';').to_csv(path, index=False)
+#     df = pd.read_csv(path)
+#     cols = [c for c in df.columns if c != 'quality']
+#     return _tabular(df[cols].values, df['quality'].values, False) + (cols,)
 
 
 def load_students():
@@ -106,11 +117,20 @@ def _images(name):
 
 
 LOADERS = {
-    'cancer': load_cancer, 'penguins': load_penguins, 'titanic': load_titanic,
-    'housing': load_housing, 'wine': load_wine, 'students': load_students,
+    'iris': load_iris, 'penguins': load_penguins, 'titanic': load_titanic,
+    'housing': load_housing, 'students': load_students,
     'mnist': lambda: _images('mnist'), 'cifar10': lambda: _images('cifar10'),
 }
-CLASSES = {'penguins': 3, 'cancer': 2, 'titanic': 2, 'mnist': 10, 'cifar10': 10}
+CLASSES = {'iris': 3, 'penguins': 3, 'titanic': 2, 'mnist': 10, 'cifar10': 10}
+# Input shape per example, so /validate can check a model without loading (or downloading) data.
+SHAPES = {'iris': (4,), 'penguins': (4,), 'titanic': (7,), 'housing': (8,),
+          'students': (5,), 'mnist': (1, 28, 28), 'cifar10': (3, 32, 32)}
+CLASS_NAMES = {
+    'iris': ['setosa', 'versicolor', 'virginica'], 'penguins': ['Adelie', 'Chinstrap', 'Gentoo'],
+    'titanic': ['did not survive', 'survived'],
+    'mnist': [str(i) for i in range(10)],
+    'cifar10': ['airplane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse', 'ship', 'truck'],
+}
 _cache = {}
 
 

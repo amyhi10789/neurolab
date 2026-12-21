@@ -2,6 +2,7 @@
 import json
 import uuid
 from collections import OrderedDict
+from typing import Optional
 
 import torch
 from fastapi import FastAPI, HTTPException
@@ -9,8 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+import datasets
 import trainer
-from builder import ModelError
+from builder import ModelError, build_model, check_shapes, split_final_softmax
 
 app = FastAPI(title='NeuroLab')
 app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_methods=['*'], allow_headers=['*'])
@@ -64,10 +66,25 @@ def train(request: TrainRequest):
     return StreamingResponse(stream(), media_type='application/x-ndjson')
 
 
+@app.post('/validate')
+def validate(request: TrainRequest):
+    """Shape check only: builds the model and pushes a dummy batch through it. No data, no training."""
+    shape = datasets.SHAPES.get(request.dataset)
+    if shape is None:
+        return {'ok': False, 'message': f'Unknown dataset "{request.dataset}".'}
+    try:
+        trainer.validate_training(request.training.model_dump())
+        model, _ = split_final_softmax(build_model([l.model_dump() for l in request.model]))
+        check_shapes(model, shape, datasets.CLASSES.get(request.dataset, 1))
+    except (ModelError, ValueError) as error:
+        return {'ok': False, 'message': str(error)}
+    return {'ok': True, 'input_shape': list(shape)}
+
+
 class PredictRequest(BaseModel):
     run_id: str
-    values: list[float] | None = None   # tabular: raw feature values
-    sample: int | None = None           # images: index into the test set
+    values: Optional[list[float]] = None   # tabular: raw feature values
+    sample: Optional[int] = None           # images: index into the test set
 
 
 @app.post('/predict')
@@ -84,10 +101,13 @@ def predict(request: PredictRequest):
             info = run['info']
             if request.values is None or len(request.values) != len(info['mean']):
                 raise HTTPException(422, f'Expected {len(info["mean"])} values.')
-            x = ((torch.tensor(request.values) - torch.tensor(info['mean'])) / torch.tensor(info['std']))[None]
+            x = datasets.standardize(request.values, info)[None]
         out = model(x)
     if run['classification']:
         probs = torch.softmax(out, 1)[0]
         return {'class': int(probs.argmax()), 'probabilities': probs.tolist()}
     value = float(out[0, 0]) * run['info'].get('y_std', 1) + run['info'].get('y_mean', 0)
     return {'value': value}
+
+from fastapi.staticfiles import StaticFiles
+app.mount("/", StaticFiles(directory=".", html=True), name="static")

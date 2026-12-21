@@ -62,7 +62,7 @@ function bindTraining() {
   $('#blockList').addEventListener('change', updateSetting);
   $('#networkColumn').addEventListener('change', updateSetting);
   $('#nextExample').addEventListener('click', () => {
-    state.example = (state.example + 1) % state.demo.examples.length;
+    state.example = (state.example + 1) % state.run.examples.length;
     fillExample();
     say('New example ready! Press Test to see my prediction.');
   });
@@ -102,192 +102,171 @@ function showSetupHint() {
   const issue = trainingIssue();
   if (issue) return say(issue);
   say(`Ready to try ${selectedDataset().name}? Press Train model!`);
+  liveShapeCheck();
 }
 
-// Small illustrative training examples, kept local so the prototype runs offline.
-// Each numerical row ends with its class index or regression target.
-const examples = {
-  penguins: {
-    fields: ['Bill length (mm)', 'Bill depth (mm)', 'Flipper (mm)', 'Mass (g)'],
-    labels: ['Adélie', 'Chinstrap', 'Gentoo'],
-    rows: [[39,18,190,3700,0],[49,19,196,3750,1],[47,15,217,5150,2],
-      [37,17,182,3300,0],[51,20,202,3950,1],[50,16,222,5500,2]]
-  },
-  titanic: {
-    fields: ['Age', 'Class (1–3)', 'Fare'],
-    labels: ['Did not survive', 'Survived'],
-    rows: [[24,3,8,0],[8,1,92,1],[55,2,19,0],[31,1,75,1],[62,3,9,0],[12,2,30,1]]
-  },
-  cancer: {
-    fields: ['Sample radius', 'Sample texture', 'Sample area'],
-    labels: ['Class A', 'Class B'],
-    rows: [[10,14,310,0],[21,25,1400,1],[12,15,460,0],[18,22,1020,1]]
-  },
-  housing: {
-    fields: ['Income ($10k)', 'House age (yr)', 'Avg. rooms'],
-    rows: [[3,32,4,135000],[9,10,7,448000],[4,16,5,218000],[7,35,6,313000],[2,20,3,97000],[6,12,6,309000]],
-    format: value => '$' + Math.max(0,Math.round(value)).toLocaleString('en-US')
-  },
-  wine: {
-    fields: ['Alcohol (%)', 'Acidity', 'Sulphates'],
-    rows: [[9,0.7,0.4,4],[13,0.2,0.8,8],[10,0.5,0.6,6],[12,0.3,0.7,7],[11,0.6,0.5,5]],
-    format: value => `${Math.max(0,Math.min(10,value)).toFixed(1)} / 10`
-  },
-  students: {
-    fields: ['Study hours', 'Previous score', 'Sleep hours', 'Practice tests'],
-    rows: [[3,50,6,2,46],[8,94,8,9,96],[5,71,7,4,69],[7,80,6,5,79],[2,43,5,1,34],[6,74,8,8,77]],
-    format: value => `${Math.max(0,Math.min(100,value)).toFixed(1)} / 100`
-  }
-};
+// ---- Backend connection ---------------------------------------------------
+// Start the server with:  uvicorn server:app --port 8000
+// To use another address, set window.NEUROLAB_API before this script loads.
+const API = window.NEUROLAB_API || 'http://localhost:8000';
 
-function imageExamples(id) {
-  const digits = id === 'mnist';
-  const symbols = digits ? Array.from('0123456789') : ['✈️','🚗','🐦','🐱','🦌','🐶','🐸','🐴','🚢','🚚'];
-  const labels = digits ? symbols : ['Airplane','Car','Bird','Cat','Deer','Dog','Frog','Horse','Ship','Truck'];
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 12;
-  const ctx = canvas.getContext('2d');
-  ctx.font = digits ? 'bold 11px sans-serif' : '10px "Segoe UI Emoji", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const rows = symbols.map((symbol, index) => {
-    ctx.clearRect(0, 0, 12, 12);
-    ctx.fillText(symbol, 6, 6);
-    const pixels = ctx.getImageData(0, 0, 12, 12).data;
-    const values = [];
-    for (let i = 0; i < pixels.length; i += 4) {
-      values.push(pixels[i+3] / 255 * (1 - (pixels[i] + pixels[i+1] + pixels[i+2]) / 1020));
-    }
-    return [...values, index];
+class BackendError extends Error {}   // a problem the student can fix (bad shapes, NaN loss…)
+
+async function postJSON(path, body, signal) {
+  const response = await fetch(API + path, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body), signal
   });
-  return {symbols, labels, rows};
+  if (!response.ok) {
+    let detail = '';
+    try { detail = (await response.json()).detail; } catch {}
+    throw new BackendError(typeof detail === 'string' && detail ? detail : `The server rejected this request (${response.status}).`);
+  }
+  return response;
 }
 
-// Fit a tiny linear or softmax demo to standardized examples. These are not
-// PyTorch weights. The student's layer list is stored separately in modelJSON.
-function createDemo(settings) {
-  const spec = examples[settings.dataset] || imageExamples(settings.dataset);
-  const rows = spec.rows;
-  const mean = items => items.reduce((a,b) => a+b, 0) / items.length;
-  const centers = rows[0].map((_, i) => mean(rows.map(r => r[i])));
-  const scales = centers.map((m,i) => Math.sqrt(mean(rows.map(r => (r[i]-m)**2))) || 1);
-  const normalize = values => [...values.map((v,i) => (v-centers[i])/scales[i]), 1];
-  const input = rows.map(r => r.slice(0,-1));
-  const features = input.map(normalize);
-  const targets = rows.map(r => spec.labels ? r.at(-1) : (r.at(-1)-centers.at(-1))/scales.at(-1));
-  const classes = spec.labels?.length || 1;
-  const matrix = () => Array.from({length: classes}, () => new Float64Array(centers.length));
-  const weights = matrix(), velocity = matrix(), variance = matrix();
-  let step = 0;
-  function forward(x) {
-    const scores = weights.map(w => w.reduce((sum, a, j) => sum + a*x[j], 0));
-    if (!spec.labels) return scores;
-    const max = Math.max(...scores);
-    const exp = scores.map(s => Math.exp(s-max));
-    const total = exp.reduce((a,b) => a+b, 0);
-    return exp.map(p => p/total);
-  }
-  const winner = scores => scores.indexOf(Math.max(...scores));
-  function epoch() {
-    const rate = settings.learning_rate;
-    const method = settings.optimizer;
-    for (let i = 0; i < rows.length; i++) {
-      const x = features[i], scores = forward(x);
-      step++;
-      weights.forEach((w,k) => {
-        const error = scores[k] - (spec.labels ? Number(targets[i] === k) : targets[i]);
-        for (let j = 0; j < w.length; j++) {
-          const g = Math.max(-5, Math.min(5, error*x[j]));
-          let change = g;
-          if (method === 'RMSprop') {
-            variance[k][j] = .99*variance[k][j] + .01*g*g;
-            change /= Math.sqrt(variance[k][j]) + 1e-8;
-          } else if (method !== 'SGD') {
-            velocity[k][j] = .9*velocity[k][j] + .1*g;
-            variance[k][j] = .999*variance[k][j] + .001*g*g;
-            change = (velocity[k][j]/(1-.9**step)) / (Math.sqrt(variance[k][j]/(1-.999**step)) + 1e-8);
-            if (method === 'AdamW') change += .01*w[j];
-          }
-          w[j] -= rate*change;
-        }
-      });
-    }
-    const scores = features.map(forward);
-    const loss = mean(scores.map((s,i) => spec.labels ? -Math.log(Math.max(1e-9,s[targets[i]])) : (s[0]-targets[i])**2));
-    const metric = spec.labels ? mean(scores.map((s,i) => Number(winner(s) === targets[i]))) : 1-loss;
-    return {loss, metric};
-  }
-  function predict(values) {
-    const scores = forward(normalize(values));
-    if (!spec.labels) return spec.format(scores[0]*scales.at(-1)+centers.at(-1));
-    return spec.labels[winner(scores)];
-  }
-  return {spec, examples: input, epoch, predict};
+// Ask the backend whether the layers fit the dataset. Nothing is trained or downloaded.
+async function checkShapes(signal) {
+  const response = await postJSON('/validate', modelJSON(), signal);
+  return response.json();   // {ok: true, input_shape} or {ok: false, message}
 }
 
-function fillExample() {
-  const {spec, examples} = state.demo;
-  const fields = $('#testFields');
-  if (spec.symbols) {
-    fields.innerHTML = `<label>Sample image<select id="sampleImage">${spec.symbols.map((symbol,i) =>
-      `<option value="${i}" ${state.example === i ? 'selected' : ''}>${symbol}</option>`).join('')}</select></label>`;
-  } else {
-    fields.innerHTML = spec.fields.map((name,i) =>
-      `<label>${name}<input type="number" step="any" min="0" max="100000" required value="${examples[state.example][i]}"></label>`).join('');
-  }
+// Quiet version that runs after edits, so students see shape mistakes before pressing Train.
+let shapeTimer = null, shapeRun = 0;
+function liveShapeCheck() {
+  clearTimeout(shapeTimer);
+  const run = ++shapeRun;
+  shapeTimer = setTimeout(async () => {
+    try {
+      const result = await checkShapes();
+      if (run !== shapeRun || state.training || state.hasResults || trainingIssue()) return;
+      if (!result.ok) say(result.message);
+    } catch { /* backend not running: Train will explain it */ }
+  }, 400);
 }
 
-function testModel() {
-  if (!state.hasResults || !$('#testInputs').reportValidity()) return;
-  const values = state.demo.spec.symbols ? state.demo.examples[state.example] :
-    $$('#testFields input').map(field => field.valueAsNumber);
-  say(`My demo prediction is ${state.demo.predict(values)}.`);
-  $('.panel-scroll').scrollTop = 0;
+function failTraining(message) {
+  resetResults();       // clears the chart, buttons and status chip
+  say(message);
 }
 
-function trainModel() {
+function showEpoch(event) {
+  state.chart.loss.push(event.val_loss);
+  state.chart.metric.push(event.val_metric);
+  drawChart($('#chartMetric').value);
+  $('#primaryMetric').textContent = state.task === 'regression'
+    ? event.val_metric.toFixed(2) : `${Math.round(event.val_metric * 100)}%`;
+  $('#lossMetric').textContent = event.val_loss.toFixed(3);
+  $('#trainButton span').textContent = `Training… ${event.epoch}/${event.epochs}`;
+}
+
+function finishTraining(event) {
+  state.training = false;
+  state.abort = null;
+  state.hasResults = true;
+  state.run = {id: event.run_id, examples: event.examples, actual: event.actual,
+    names: event.class_names, fields: event.feature_names, image: state.task === 'image'};
+  $('#timeMetric').textContent = `${event.seconds.toFixed(1)}s`;
+  updateTrainButtons();
+  $('#trainButton span').textContent = 'Train again';
+  $('#testButton').disabled = false;
+  $('#runStatus').className = 'status-chip done';
+  $('#runStatus').innerHTML = '<span></span> Trained';
+  state.example = 0;
+  fillExample();
+  $('#testInputs').hidden = false;
+  say('Training complete! Try some inputs and test your model.');
+}
+
+async function trainModel() {
   if (state.training) return;
   $('.panel-scroll').scrollTop = 0;
   const issue = trainingIssue();
   if (issue) return say(issue);
   resetResults();
-  const settings = trainingSettings();
-  const epochs = Math.max(1, Math.min(500, Math.round(settings.epochs) || 20));
-  state.demo = createDemo(settings);
+  const controller = new AbortController();
+  state.abort = controller;
   state.training = true;
-  say('Training model…');
   updateTrainButtons();
-  $('#trainButton span').textContent = 'Training…';
+  say('Checking that your layers fit the data…');
+  $('#trainButton span').textContent = 'Checking…';
   $('#runStatus').className = 'status-chip training';
-  $('#runStatus').innerHTML = '<span></span> Training';
-  $('#chartPlaceholder').style.display = 'none';
-  $('#resultsChart').style.display = 'block';
-  const started = performance.now();
-  const batch = Math.ceil(epochs / 30);
-  state.trainingTimer = setInterval(() => {
-    for (let i = 0; i < batch && state.chart.loss.length < epochs; i++) {
-      const {loss, metric} = state.demo.epoch();
-      state.chart.loss.push(loss);
-      state.chart.metric.push(metric);
+  $('#runStatus').innerHTML = '<span></span> Checking';
+  try {
+    const check = await checkShapes(controller.signal);
+    if (!check.ok) throw new BackendError(check.message);
+
+    say('Training model…');
+    $('#runStatus').innerHTML = '<span></span> Training';
+    $('#chartPlaceholder').style.display = 'none';
+    $('#resultsChart').style.display = 'block';
+    const response = await postJSON('/train', modelJSON(), controller.signal);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '', finished = false;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let end;
+      while ((end = buffer.indexOf('\n')) >= 0) {       // one JSON event per line
+        const text = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 1);
+        if (!text) continue;
+        const event = JSON.parse(text);
+        if (event.type === 'epoch') showEpoch(event);
+        else if (event.type === 'error') throw new BackendError(event.message);
+        else if (event.type === 'done') { finishTraining(event); finished = true; }
+      }
     }
-    drawChart($('#chartMetric').value);
-    const metric = state.chart.metric.at(-1);
-    $('#primaryMetric').textContent = state.task === 'regression' ? metric.toFixed(2) : `${Math.round(metric*100)}%`;
-    $('#lossMetric').textContent = state.chart.loss.at(-1).toFixed(3);
-    if (state.chart.loss.length < epochs) return;
-    clearInterval(state.trainingTimer);
-    state.trainingTimer = null;
-    state.training = false;
-    state.hasResults = true;
-    $('#timeMetric').textContent = `${((performance.now()-started)/1000).toFixed(1)}s`;
-    updateTrainButtons();
-    $('#trainButton span').textContent = 'Train again';
-    $('#testButton').disabled = false;
-    $('#runStatus').className = 'status-chip done';
-    $('#runStatus').innerHTML = '<span></span> Trained';
-    state.example = 0;
-    fillExample();
-    $('#testInputs').hidden = false;
-    say('Training complete! Try some inputs and test your model.');
-  }, Math.max(90, Math.ceil(750 / epochs)));
+    if (!finished) throw new BackendError('Training stopped before it finished. Try again.');
+  } catch (error) {
+    if (error.name === 'AbortError') return;      // the student edited their blocks mid-run
+    failTraining(error instanceof BackendError ? error.message
+      : `I can't reach the training server at ${API}. Is it running?`);
+  }
+}
+
+// ---- Test panel -------------------------------------------------------------
+function fillExample() {
+  const run = state.run;
+  const fields = $('#testFields');
+  if (run.image) {
+    fields.innerHTML = `<label>Test image<select id="sampleImage">${run.examples.map((_, i) =>
+      `<option value="${i}" ${state.example === i ? 'selected' : ''}>Image ${i + 1}</option>`).join('')}</select></label>`;
+  } else {
+    fields.innerHTML = run.fields.map((name, i) =>
+      `<label>${name}<input type="number" step="any" required value="${run.examples[state.example][i]}"></label>`).join('');
+  }
+}
+
+function describeTarget(run, value) {
+  if (state.task === 'regression') return Number(value).toFixed(2);
+  return run.names?.[value] ?? `class ${value}`;
+}
+
+async function testModel() {
+  const run = state.run;
+  if (!state.hasResults || !run || !$('#testInputs').reportValidity()) return;
+  const body = {run_id: run.id};
+  let known = false;                              // are these the untouched held-out example?
+  if (run.image) {
+    body.sample = run.examples[state.example];
+    known = true;
+  } else {
+    body.values = $$('#testFields input').map(field => field.valueAsNumber);
+    known = body.values.every((v, i) => v === run.examples[state.example][i]);
+  }
+  try {
+    const response = await postJSON('/predict', body);
+    const result = await response.json();
+    const answer = result.value !== undefined ? describeTarget(run, result.value)
+      : `${describeTarget(run, result.class)} (${Math.round(result.probabilities[result.class] * 100)}% sure)`;
+    const truth = known ? ` The real answer is ${describeTarget(run, run.actual[state.example])}.` : '';
+    say(`My prediction is ${answer}.${truth}`);
+  } catch (error) {
+    say(error instanceof BackendError ? error.message
+      : `I can't reach the training server at ${API}. Is it running?`);
+  }
+  $('.panel-scroll').scrollTop = 0;
 }

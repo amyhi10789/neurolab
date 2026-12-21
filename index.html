@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=linear1" />
+  <link rel="stylesheet" href="styles.css?v=projects3" />
   <link rel="icon" href="brain.svg" />
 </head>
 
@@ -111,25 +111,10 @@
           </div>
         </div>
 
-        <div class="canvas" id="canvas" tabindex="0" aria-label="Block canvas. Drag empty space to pan. Pinch to zoom at the pointer.">
+        <div class="canvas" id="canvas" tabindex="0" aria-label="Block canvas. Drag empty space to pan.">
           <div id="canvasArea">
             <div id="networkColumn"></div>
           </div>
-        </div>
-        <div class="view-controls" role="group" aria-label="Workspace view">
-          <button type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
-          </button>
-          <button type="button" id="zoomReset" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
-          <button type="button" id="zoomIn" aria-label="Zoom in" title="Zoom in">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
-          </button>
-          <button type="button" id="centerWorkspace" aria-label="Center workspace" title="Center all blocks">
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3"/>
-              <circle cx="12" cy="12" r="3.5"/>
-            </svg>
-          </button>
         </div>
       </section>
 
@@ -203,7 +188,7 @@
         </div>
 
         <div class="train-footer">
-          <p id="modelSummary">0 layers · Simulated training</p>
+          <p id="modelSummary">0 layers · PyTorch training</p>
           <div class="train-actions">
             <button class="secondary-action" id="testButton" type="button" disabled>Test</button>
             <button class="primary-action" id="trainButton" type="button" disabled>
@@ -285,10 +270,10 @@
   <div class="help-popover" id="helpPopover" role="dialog" aria-modal="false"></div>
 
   <script src="pieces.js?v=control1"></script>
-  <script src="workspace.js?v=linear1"></script>
+  <script src="workspace.js?v=projects3"></script>
   <script src="projects.js?v=projects3"></script>
   <script src="training.js?v=projects3"></script>
-  <script src="app.js?v=linear1"></script>
+  <script src="app.js?v=projects3"></script>
 </body>
 
 </html>

@@ -72,6 +72,16 @@ def check_shapes(model, sample_shape, outputs):
     # Batch of 2 so BatchNorm doesn't complain about a single sample.
     x = torch.zeros(2, *sample_shape)
     for i, layer in enumerate(model, start=1):
+        name = layer.__class__.__name__
+        if isinstance(layer, nn.Linear) and x.shape[-1] != layer.in_features:
+            raise ModelError(
+                f'Layer {i} (Linear) expects {layer.in_features} inputs but receives '
+                f'{x.shape[-1]}. Set its in_features to {x.shape[-1]}.')
+        if isinstance(layer, (nn.Conv2d, nn.BatchNorm2d)) and x.dim() == 4:
+            want = layer.in_channels if isinstance(layer, nn.Conv2d) else layer.num_features
+            if x.shape[1] != want:
+                raise ModelError(
+                    f'Layer {i} ({name}) expects {want} channel(s) but receives {x.shape[1]}.')
         try:
             x = layer(x)
         except Exception as error:

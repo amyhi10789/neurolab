@@ -76,5 +76,17 @@ def train(spec, seed=0):
     trained = {'model': model, 'softmax': had_softmax, 'classification': classification,
                'info': info, 'dataset': spec['dataset'], 'feature_names': feature_names,
                'test_x': xv, 'test_y': yv}
-    yield {'type': 'done', 'seconds': time.perf_counter() - started,
+    # A few real held-out examples for the Test panel (raw units, not standardized).
+    picks = torch.linspace(0, len(xv) - 1, min(8, len(xv))).long()
+    if xv.dim() == 2:
+        raw = (xv[picks].numpy() * info['std'] + info['mean']).tolist()
+        examples = [[round(v, 3) for v in row] for row in raw]
+    else:
+        examples = picks.tolist()  # image examples are indices into the test set
+    if classification:
+        actual = [int(v) for v in yv[picks]]
+    else:
+        actual = [float(v) * info.get('y_std', 1) + info.get('y_mean', 0) for v in yv[picks]]
+    yield {'type': 'done', 'feature_names': feature_names, 'examples': examples, 'actual': actual,
+           'class_names': datasets.CLASS_NAMES.get(spec['dataset']), 'seconds': time.perf_counter() - started,
            'loss': test_loss, 'metric': test_metric, '_trained': trained}

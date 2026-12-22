@@ -9,6 +9,13 @@ import server
 
 
 class HostedTests(unittest.TestCase):
+    def test_local_training_assets(self):
+        for asset in ('browser-trainer.js', 'training-worker.js', 'vendor/tf.min.js',
+                      'vendor/tfjs-backend-wasm.wasm', 'browser-data/iris.json',
+                      'browser-data/mnist.bin', 'browser-data/catsdogs.bin'):
+            with self.subTest(asset=asset):
+                self.assertEqual(self.client.get('/' + asset).status_code, 200)
+
     def setUp(self):
         self.client = TestClient(server.app, headers={'Origin': server.PAGES_ORIGIN})
         self.enterContext(patch.dict(os.environ, RENDER='true', NEUROLAB_PUBLIC_URL=''))

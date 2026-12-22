@@ -1,9 +1,9 @@
-"""Export the numeric datasets as small JSON files so the browser can train on them.
+"""Export tabular JSON and compact image batches for training on a student's device.
 
 Run this once, from the same folder as datasets.py:
     python export_datasets.py
-It writes browser-data/<dataset>.json using exactly the same splits and standardizing
-as the server, so results in the browser match results from the server.
+It writes browser-data/<dataset>.json and image .bin files using the server's
+splits and preprocessing. Numeric values are rounded for the JSON export.
 Commit the browser-data folder next to index.html. Run it again if a dataset file changes.
 """
 import json
@@ -17,6 +17,7 @@ import datasets
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'browser-data')
 NUMERIC = ['iris', 'penguins', 'titanic', 'housing', 'students']
+IMAGES = ['mnist', 'catsdogs']
 
 
 def numbers(array, decimals=5):
@@ -26,6 +27,18 @@ def numbers(array, decimals=5):
 def export(name):
     xt, yt, xv, yv, info, features, outputs = datasets.load(name)
     classes = datasets.CLASS_NAMES.get(name)
+    if name in IMAGES:
+        # Keep PyTorch's channel-first order. Store bytes instead of JSON floats.
+        with open(os.path.join(OUT, name + '.bin'), 'wb') as f:
+            for x, y in ((xt, yt), (xv, yv)):
+                y.numpy().astype('uint8').tofile(f)
+                for chunk in x.split(128):
+                    np.rint(chunk.numpy() * 255).astype('uint8').tofile(f)
+        with open(os.path.join(OUT, name + '.json'), 'w') as f:
+            json.dump(dict(id=name, shape=list(xt.shape[1:]), classes=classes, outputs=outputs,
+                           train=len(xt), test=len(xv),
+                           examples=torch.randperm(len(xv), generator=torch.Generator().manual_seed(0))[:100].tolist()), f)
+        return
     classification = classes is not None
     picks = torch.linspace(0, len(xv) - 1, min(8, len(xv))).long().tolist()   # same rows the server shows
     data = {
@@ -47,7 +60,7 @@ def export(name):
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     failed = []
-    for name in sys.argv[1:] or NUMERIC:
+    for name in sys.argv[1:] or NUMERIC + IMAGES:
         try:
             export(name)
         except Exception as error:      # keep going: one missing file shouldn't block the rest

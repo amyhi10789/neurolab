@@ -617,12 +617,15 @@ def account_action(data: profiles.Action, request: Request):
 # Only publish UI assets, not the local checkout, data or Python environment.
 ROOT = Path(__file__).resolve().parent
 app.mount('/fonts', StaticFiles(directory=ROOT / 'fonts'), name='fonts')
+app.mount('/vendor', StaticFiles(directory=ROOT / 'vendor'), name='vendor')
+app.mount('/browser-data', StaticFiles(directory=ROOT / 'browser-data'), name='browser-data')
 
 
 @app.get('/')
 @app.get('/{asset}')
 def frontend(asset: str = 'index.html'):
     if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js', 'chat.js',
+                     'browser-trainer.js', 'training-worker.js',
                      'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'profile.js', 'firebase-config.js'}:
         raise HTTPException(404)
     return FileResponse(ROOT / asset)

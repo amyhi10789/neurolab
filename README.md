@@ -1,6 +1,14 @@
 # NeuroLab
 
-NeuroLab is a visual neural network builder for students. The browser sends your blocks and settings to a local FastAPI server, which builds a PyTorch model and streams results as it trains.
+NeuroLab is a visual neural network builder for students. Train and Test normally run on the student's device in a background worker. The PyTorch preview still shows the Python equivalent of the blocks. TensorFlow.js and PyTorch can give different numerical results.
+
+### Hybrid training
+
+The worker loads only the selected dataset. Larger models try WebGPU, then WebGL for convolutions or WebAssembly for other models, with CPU as the local fallback. Small numerical models start on CPU. The worker holds the weights for testing until you change the model, start a new run or leave the page.
+
+If local training cannot start, the app can send the model settings and dataset ID to the PyTorch server. Invalid stacks stay in the editor. A run that has already reported progress won't silently start over. On the shared Render service, models estimated above 64 MiB stay on-device. Memory estimates are approximate. For large image models, try reducing batch size in Advanced mode or pooling before Flatten.
+
+Serve `vendor/`, `browser-data/`, `browser-trainer.js` and `training-worker.js` alongside the app. Run `python export_datasets.py` after changing datasets. The two image datasets use separate byte files and load in batches during training. To exercise the server path, set `window.NEUROLAB_BROWSER_TRAINING = false` before pressing Train.
 
 ## Run locally
 
@@ -114,4 +122,4 @@ California Housing downloads on first use. MNIST uses the four uncompressed file
 
 The original photos are in `data/catsdogs/Cat` and `data/catsdogs/Dog`. Reprocessing them can change the image data. Restore the bundled dataset with `git restore -- data/catsdogs/cache_64.npz` if it is missing.
 
-The backend keeps the 20 most recent trained models in memory. Train again after restarting the server or reopening a saved project.
+The backend keeps the 20 most recent server-trained models in memory. Train again after reopening a saved project or restarting the server for a server-trained model.

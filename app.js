@@ -338,9 +338,9 @@ function modelBlockHTML(block, index, blocks) {
       : param.type === 'checkbox'
         ? `<input data-param="${param.key}" type="checkbox" ${current !== false ? 'checked' : ''}>`
         : `<input data-param="${param.key}" type="${param.type}" value="${escapeHTML(current)}" ${param.placeholder ? `placeholder="${param.placeholder}"` : ''} ${param.min !== undefined ? `min="${param.min}"` : ''} ${param.max !== undefined ? `max="${param.max}"` : ''} ${param.step !== undefined ? `step="${param.step}"` : ''}>`;
-    if (item.category === 'convolution' && param.key === 'kernel_size') {
+    if (param.key === 'kernel_size') {
       return `<span class="parameter dimensions square-kernel" title="One number sets both the height and width">
-        <label class="parameter">${param.label} ${input}</label>
+        <label class="parameter">kernel_size ${input}</label>
         <span aria-hidden="true">×</span>
         <input class="kernel-copy" type="number" disabled aria-label="Matching kernel width" value="${escapeHTML(current)}">
       </span>`;

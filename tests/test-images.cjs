@@ -27,11 +27,11 @@ function builder() {
   return run;
 }
 
-for (const type of ['conv2d', 'convtranspose2d']) test(type + ' mirrors the width but sends one kernel size', () => {
+for (const [type, initial] of Object.entries({conv2d: 3, convtranspose2d: 3, maxpool2d: 2, avgpool2d: 2})) test(type + ' mirrors the width but sends one kernel size', () => {
   const run = builder();
   run(`function outlineSVG() { return ""; } add("${type}"); const conv = stack.blocks.at(-1)`);
-  assert.equal(run('conv.kernel_size'), 3);
-  for (const size of [3, 5]) {
+  assert.equal(run('conv.kernel_size'), initial);
+  for (const size of [initial, 5]) {
     const html = run(`conv.kernel_size = ${size}; modelBlockHTML(conv, 2, stack.blocks)`);
     assert.match(html, new RegExp('data-param="kernel_size" type="number" value="' + size + '"'));
     assert.match(html, new RegExp('×</span>\\s*<input class="kernel-copy"[^>]*disabled[^>]*value="' + size + '"'));

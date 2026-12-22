@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import requests
-import torch
 import signup_registry as registry
 import profile_service as profiles
 from argon2.exceptions import VerificationError
@@ -31,13 +30,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr, StrictInt
 
-import datasets
-import trainer
-from builder import ModelError, build_model, check_shapes, check_size, count_parameters, split_final_softmax
-
 app = FastAPI(title='NeuroLab')
-if os.environ.get('RENDER'):
-    torch.set_num_threads(1)
 lookup_app = registry.app
 PAGES_ORIGIN = 'https://amyhi10789.github.io'
 RENDER_ORIGIN = 'https://neurolab-q5z3.onrender.com'
@@ -60,7 +53,7 @@ class TrainingSettings(BaseModel):
     learning_rate: float = 0.001
     epochs: int = 20
     optimizer: str = 'Adam'
-    batch_size: StrictInt = trainer.DEFAULT_BATCH_SIZE
+    batch_size: StrictInt = 32
 
 
 class TrainRequest(BaseModel):
@@ -79,6 +72,9 @@ def line(payload):
 @app.post('/train')
 def train(request: TrainRequest):
     """Streams newline-delimited JSON: one {"type":"epoch"} per epoch, then {"type":"done"}."""
+    # Keep the training libraries out of account-only sessions on small hosts.
+    import trainer
+    from builder import ModelError
     spec = request.model_dump()
     stop = threading.Event()
     token = request.train_id if request.train_id and TRAIN_ID.fullmatch(request.train_id) else None
@@ -129,6 +125,9 @@ def stop_training(request: StopRequest):
 @app.post('/validate')
 def validate(request: TrainRequest):
     """Shape check only: builds the model and pushes a dummy batch through it. No data, no training."""
+    import datasets
+    import trainer
+    from builder import ModelError, build_model, check_shapes, check_size, count_parameters, split_final_softmax
     shape = datasets.SHAPES.get(request.dataset)
     if shape is None:
         return {'ok': False, 'message': f'Unknown dataset "{request.dataset}".'}
@@ -157,6 +156,8 @@ def predict(request: PredictRequest):
     run = RUNS.get(request.run_id)
     if not run:
         raise HTTPException(404, 'That trained model is no longer available. Train again.')
+    import torch
+    import datasets
     model = run['model']
     model.eval()
     with torch.no_grad():
@@ -255,6 +256,26 @@ class Signup(Login, profiles.Details):
     email: str
 
 
+class EmailSignup(Signup):
+    requestId: Optional[uuid.UUID] = None
+    draft: Optional[str] = None
+
+    def project(self):
+        if self.draft is None:
+            return None
+        if len(self.draft.encode('utf-8')) > 900000:
+            raise HTTPException(400, 'This project is too large to save. Remove some blocks and try again.')
+        try:
+            project = json.loads(self.draft)
+            if (isinstance(project, dict) and isinstance(project.get('id'), str)
+                    and TRAIN_ID.fullmatch(project['id']) and isinstance(project.get('stacks'), list)
+                    and project.get('task') in ('classification', 'regression', 'image')):
+                return project['id'], self.draft
+        except (ValueError, RecursionError):
+            pass
+        raise HTTPException(400, 'Could not read your project. Return to the workspace and try again.')
+
+
 class Confirmation(BaseModel):
     token: str
     password: SecretStr
@@ -336,11 +357,19 @@ def prune_confirmations():
 
 
 @app.post('/signup/send-link')
-def send_confirmation(data: Signup, request: Request):
+def send_confirmation(data: EmailSignup, request: Request):
     details = data.cleaned()
     if profiles.age(data.birthday) < 13:
         raise HTTPException(400, 'Check your birthday. Children under 13 need parent permission.')
     validate_credentials(data)
+    draft = data.project()
+    if data.requestId:
+        with mail_lock:
+            prune_confirmations()
+            for item in confirmations.values():
+                if (item.get('requestId') == data.requestId and item['username'] == data.username
+                        and item['email'] == data.email.strip()):
+                    return {'sent': True}
     origin = site_origin(request)
     prepare_delivery(data, request)
     token = secrets.token_urlsafe(32)
@@ -355,6 +384,7 @@ def send_confirmation(data: Signup, request: Request):
             if item['email'].casefold() == data.email.casefold():
                 del confirmations[key]
         confirmations[token] = dict(email=data.email, username=data.username, verifier=verifier, details=details,
+                                    draft=draft, requestId=data.requestId,
                                     expires=time.monotonic()+LINK_LIFETIME, tries=5)
     return {'sent': True}
 
@@ -382,7 +412,8 @@ def confirm_account(data: Confirmation, request: Request):
                     raise HTTPException(410, 'Too many tries. Sign up again for a new link.') from None
             raise HTTPException(400, 'Enter the password you chose when you signed up.') from None
         check_pending(record['username'], record['email'])
-        registry.register(record['email'], record['username'], password, record['details'])
+        extra = {'draft': record['draft']} if record.get('draft') else {}
+        registry.register(record['email'], record['username'], password, record['details'], **extra)
         with mail_lock:
             confirmations.pop(data.token, None)
         return {'email': record['email']}

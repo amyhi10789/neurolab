@@ -1,10 +1,14 @@
 """Training loop. Yields one dict per epoch so the API can stream progress."""
+import os
 import time
 import torch
 from torch import nn
 
 from builder import build_model, check_shapes, check_size, split_final_softmax
 import datasets
+
+if os.environ.get('RENDER'):
+    torch.set_num_threads(1)
 
 OPTIMIZERS = {
     'Adam': torch.optim.Adam, 'AdamW': torch.optim.AdamW,

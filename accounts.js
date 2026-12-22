@@ -8,8 +8,11 @@ async function firebaseRequest(url, options) {
   const response = await fetch(url, {
     cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(15000), ...options
   });
-  const data = await response.json();
-  if (response.ok) return data;
+  if (response.ok) {
+    if (response.status === 204) return {};
+    try { return await response.json(); }
+    catch { throw new Error('Could not confirm your saved projects. Please try again.'); }
+  }
   throw new Error(response.status === 403 ? 'Access denied. Check your account permissions.' : 'Could not reach your saved projects. Please try again.');
 }
 
@@ -124,14 +127,32 @@ function ageOnDate(value, today = new Date()) {
 }
 
 async function signupRequest(action, data) {
-  const response = await fetch(API + '/signup/' + action, {
+  // A cold start or interrupted proxy connection can return an empty response.
+  // Only retry link delivery with a request ID the server can recognize.
+  const requestId = action === 'send-link' && window.crypto?.randomUUID?.();
+  const body = JSON.stringify(requestId ? {...data, requestId} : data);
+  const send = () => fetch(API + '/signup/' + action, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    cache: 'no-store', body: JSON.stringify(data), signal: AbortSignal.timeout(120000)
+    cache: 'no-store', body, signal: AbortSignal.timeout(120000)
   });
-  const result = await response.json();
-  if (!response.ok) {
+  let response, result;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { response = await send(); }
+    catch (err) {
+      if (!requestId || attempt || err.name !== 'TypeError') throw err;
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      continue;
+    }
+    try { result = await response.json(); } catch { result = null; }
+    if (result || !requestId || attempt || (!response.ok && response.status < 500)) break;
+    await new Promise(resolve => setTimeout(resolve, 1200));
+  }
+  if (!response.ok || !result || typeof result !== 'object' || Array.isArray(result) ||
+      (action === 'send-link' && result.sent !== true)) {
     const message = response.status === 404 ? 'Restart the NeuroLab server to enable account services.'
-      : typeof result.detail === 'string' ? result.detail : 'Please check the form and try again.';
+      : typeof result?.detail === 'string' ? result.detail
+      : action === 'send-link' ? 'We couldn’t confirm delivery. Check your inbox first. If there’s no link, try again in a minute.'
+      : 'The account service didn’t respond. Please try again in a moment.';
     const err = new Error(message);
     err.sessionExpired = response.status === 401;
     err.conflict = response.status === 409;
@@ -154,6 +175,7 @@ async function initAccounts() {
   const { firstName, lastName, birthday, email: emailField, password } = form.elements;
   const { guardian } = form.elements;
   let checkedName, sent, linkEmail, confirmationToken;
+  let pendingDraft, workspaceView;
   if (location.search === '?confirm=1') {
     confirmationToken = location.hash.slice(1);
     // Keep the one-time token out of later navigation and history entries.
@@ -187,8 +209,14 @@ async function initAccounts() {
 
   function showAccountPage(action) {
     const hash = Object.keys(routes).find(key => routes[key] === action);
-    if (accountPage.hidden) returnFocus = document.activeElement;
-    if (pendingRoute === undefined) visitPage(hash);
+    if (accountPage.hidden) {
+      returnFocus = document.activeElement;
+      workspaceView = labRoute() ? canvasView() : null;
+    }
+    if (pendingRoute === undefined && hash !== location.hash) {
+      const depth = routes[location.hash] ? history.state?.accountDepth || 0 : 0;
+      history.pushState({fromLab:true, previous:location.hash, accountDepth:depth + 1}, '', hash);
+    }
     document.title = $('#accountTitle').textContent + ' | NeuroLab';
     accountPage.hidden = false;
     accountPage.scrollTop = 0;
@@ -199,8 +227,13 @@ async function initAccounts() {
     clearSignup();
     form.reset();
     accountPage.hidden = true;
+    if (workspaceView && labRoute()) sizeCanvas(workspaceView);
+    workspaceView = null;
     document.title = 'NeuroLab';
-    if (routes[location.hash]) visitPage(labRoute(), true);
+    if (routes[location.hash]) {
+      if (history.state?.accountDepth && labRoute()) history.go(-history.state.accountDepth);
+      else visitPage(labRoute(), true);
+    }
     returnFocus?.focus?.({ preventScroll: true });
     returnFocus = null;
   }
@@ -290,6 +323,7 @@ async function initAccounts() {
         return;
       }
     }
+    pendingDraft = null;
     leaveAccountPage();
     showAccount(user);
     settings.refresh();
@@ -334,8 +368,10 @@ async function initAccounts() {
     sdk.onAuthStateChanged(auth, user => {
       if (restoring || switchingAccount || submit.disabled) return;
       if (account && user?.uid !== account.uid) clearSession();
-      else if (!account && user && !state.projectId) {
-        loadLibrary(user);
+      else if (!account && user && (!state.projectId ||
+        (pendingDraft?.id === state.projectId && pendingDraft.email === user.email?.toLowerCase() &&
+          pendingDraft.username === user.displayName?.toLowerCase()))) {
+        return loadLibrary(user);
       }
     });
     try { if (auth.currentUser) await loadLibrary(auth.currentUser); }
@@ -462,13 +498,15 @@ async function initAccounts() {
     const other = mode === 'signup' ? '#/login' : '#/join';
     if (previous === other) {
       clearSignup();
-      history.replaceState({ fromLab: true }, '', other);
+      history.replaceState({ fromLab: true, accountDepth: history.state.accountDepth }, '', other);
       return display(routes[other]);
     }
-    if (previous === '') return history.back();
-    visitPage('', true);
+    if (history.state?.accountDepth) return history.go(-history.state.accountDepth);
+    if (previous === '' || previous === labRoute()) return history.back();
+    const destination = labRoute();
+    visitPage(destination, true);
     leaveAccountPage();
-    restoreLabPage('');
+    restoreLabPage(destination);
   };
   accountPage.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !submit.disabled) $('#accountCancel').onclick();
@@ -554,7 +592,10 @@ async function initAccounts() {
       if (mode === 'email' || mode === 'link') {
         if (age === null || age < 13) return display('details');
         submit.textContent = 'Sending…';
-        await signupRequest('send-link', { email, username: username.value, password: password.value, ...details });
+        const draft = workspaceView && labRoute() ? currentProject(workspaceView) : null;
+        await signupRequest('send-link', { email, username: username.value, password: password.value, ...details,
+          ...(draft && {draft:JSON.stringify(draft)}) });
+        pendingDraft = draft && {id:draft.id, email:email.toLowerCase(), username:username.value.toLowerCase()};
         linkEmail = email;
         display('link');
         return;

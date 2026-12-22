@@ -1,5 +1,7 @@
 """Run with python -m unittest test_signup. Never sends email."""
+import json
 import os
+import uuid
 import re
 import unittest
 from datetime import date
@@ -112,6 +114,30 @@ class SignupTests(unittest.TestCase):
         self.assertEqual(self.post('confirm', **data).json(), {'email': self.email})
         self.register.assert_called_once_with(self.email, 'MoonCat', self.credentials['password'], self.details(13))
         self.assertEqual(self.post('confirm', **data).status_code, 410)
+
+    def test_signup_draft_and_retried_confirmation_delivery(self):
+        project = dict(id='block-1234', task='image', stacks=[{'blocks': [{'type':'train'}]}])
+        data = dict(email=self.email, requestId=str(uuid.uuid4()), draft=json.dumps(project))
+        for _ in range(2):
+            self.assertEqual(self.post('send-link', **data).json(), {'sent':True})
+        self.send.assert_called_once()
+        self.register.assert_not_called()
+        token = next(iter(server.confirmations))
+        self.assertEqual(self.post('confirm', token=token, password=self.credentials['password']).status_code, 200)
+        self.assertEqual(self.register.call_args.kwargs['draft'], (project['id'], data['draft']))
+
+    def test_invalid_draft_id_cannot_select_a_different_cloud_path(self):
+        draft = json.dumps(dict(id='other/invalid', task='image', stacks=[]))
+        self.assertEqual(self.post('send-link', email=self.email, draft=draft).status_code, 400)
+        self.send.assert_not_called()
+
+    def test_initial_project_is_private_to_new_uid(self):
+        db, tx, name = [unittest.mock.MagicMock() for _ in range(3)]
+        name.get.return_value.to_dict.return_value = {}
+        server.registry._reserve.to_wrap(tx, db, name, None, 'new-uid', 'MoonCat',
+                                         None, None, ('block-1234', 'example'))
+        ref = db.collection('users').document('new-uid').collection('projects').document('block-1234')
+        tx.create.assert_called_once_with(ref, {'project': 'example'})
 
     def test_link_resend_and_expiry(self):
         original = self.link(20)

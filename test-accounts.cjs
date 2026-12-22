@@ -52,7 +52,7 @@ async function fixture({hash='', search='', configured=true, restored=false, app
   const history = {
     replaceState(state,_,path){this.state=state;location.hash=path.includes('#') ? path.slice(path.indexOf('#')) : '';entries[cursor]={hash:location.hash,state};},
     pushState(state,_,path){entries.splice(++cursor);this.replaceState(state,_,path);},
-    back(){travel(-1);},forward(){travel(1);}
+    go:travel,back(){travel(-1);},forward(){travel(1);}
   };
   function navigate(hash) {
     history.pushState({fromLab:true},null,hash);
@@ -90,7 +90,8 @@ async function fixture({hash='', search='', configured=true, restored=false, app
     },
     $, $$: selector => [$(selector==='.account-button'?'accountButton':selector)], state: {projectId:restored ? null : 'draft1', task:'classification', stacks:[{blocks:[{type:'linear'}]}]},
     window: {sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}, addEventListener(type, handler){ events[type] = handler; }},
-    tasks:{classification:{}}, modelJSON:()=>({task:'classification'}), canvasView:()=>({}),
+    tasks:{classification:{}}, modelJSON:()=>({task:'classification'}), canvasView:()=>({zoom:1.25}),
+    sizeCanvas:view=>{events.view=view;},
     resetResults(){},renderWorkspace(){},toggleLab(){},showToast(){},
     location, history, document:{title:'NeuroLab'}, structuredClone, clearTimeout, AbortSignal, URLSearchParams,
     fetch:async(url, opts)=>{
@@ -109,8 +110,10 @@ async function fixture({hash='', search='', configured=true, restored=false, app
   if(withSettings) run(read('profile.js'));
   await run('initAccounts()');
   const submit = () => events['#accountFormsubmit']({preventDefault(){}});
-  events.accountButtonclick=()=>navigate('#/login');
-  events['.join-buttonclick']=()=>navigate('#/join');
+  for(const key of ['accountButtonclick','.join-buttonclick']){
+    const click=events[key];
+    events[key]=()=>click({preventDefault(){}});
+  }
   return {run,$,requests,submit,events,navigate};
 }
 
@@ -130,6 +133,90 @@ test('settings replaces the My Projects dialog on click and browser Forward', as
   assert.equal(run('location.hash'),'#/settings');
   assert.equal($('#projectsPage').open,false);
   assert.equal($('#settingsPage').hidden,false);
+});
+
+test('workspace account Back returns to the original project after at most one switch',async()=>{
+  for (const join of [true,false]) for (const switches of [0,1,2,5]) {
+    const {run,$,events}=await fixture();
+    run("visitPage('#/project/draft1')");
+    $('#projectTitle').value='My model';
+    events[join?'.join-buttonclick':'accountButtonclick']();
+    for(let i=0;i<switches;i++) $('#accountSwitch').onclick();
+    const last=run('location.hash');
+    $('#accountCancel').onclick();
+    if(switches){
+      assert.equal(run('location.hash'),last==='#/join'?'#/login':'#/join');
+      $('#accountCancel').onclick();
+    }
+    assert.equal(run('location.hash'),'#/project/draft1');
+    assert.equal($('#accountPage').hidden,true);
+    assert.equal($('#projectTitle').value,'My model');
+    assert.equal(run('state.stacks[0].blocks[0].type'),'linear');
+    assert.equal(events.view.zoom,1.25);
+    assert.equal($('#editorBack').hidden,false);
+  }
+});
+
+test('a confirmation in another tab saves only the intended workspace and account',async()=>{
+  const {run,$,events,submit,requests}=await fixture();
+  run("visitPage('#/project/draft1')");
+  events['.join-buttonclick']();
+  $('username').value='MoonCat';
+  $('password').value='sample password';
+  await submit();
+  $('firstName').value='Test';
+  $('lastName').value='Learner';
+  $('birthday').value='2000-01-01';
+  await submit();
+  $('email').value='test@example.org';
+  await submit();
+  const draft=JSON.parse(events.mail.at(-1).data.draft);
+  assert.equal(draft.stacks[0].blocks[0].type,'linear');
+  assert.equal(draft.view.zoom,1.25);
+  const other={uid:'wrong',email:'someone@example.org',displayName:'MoonCat'};
+  await events.authChange(other);
+  assert.equal(requests.length,0);
+  await events.authChange({...other,uid:'verified',email:'test@example.org',getIdToken:async()=>'fresh'});
+  await run('writes');
+  assert.equal(run('location.hash'),'#/project/draft1');
+  assert.equal($('#accountPage').hidden,true);
+  assert.match(requests.find(r=>r.opts.method==='PATCH').url,/users\/verified\/projects\/draft1$/);
+});
+
+test('link delivery retries an empty response once and keeps a single request ID',async()=>{
+  const {run}=await fixture();
+  run(`window.crypto={randomUUID:()=> 'same-request'};
+    const bodies=[]; setTimeout=fn=>fn();
+    fetch=async(url,opts)=>{bodies.push(opts.body);return {ok:true,json:async()=>{
+      if(bodies.length===1)throw new SyntaxError('Unexpected end of JSON input');
+      return {sent:true};
+    }}};`);
+  assert.ok((await run("realSignupRequest('send-link',{})")).sent);
+  assert.equal(run('bodies.length'),2);
+  assert.equal(run('bodies[0]'),run('bodies[1]'));
+  assert.equal(run('JSON.parse(bodies[0]).requestId'),'same-request');
+  run("fetch=async()=>({status:502,ok:false,json:async()=>{throw new SyntaxError()}})");
+  await assert.rejects(run("realSignupRequest('send-link',{})"),/Check your inbox/);
+});
+
+test('workspace Back prompts guests before changing history and keeps their blocks', async()=>{
+  const {run,$}=await fixture();
+  run("visitPage('#/project/draft1'); backFromWorkspace()");
+  assert.equal($('#leaveDialog').open,true);
+  assert.equal(run('location.hash'),'#/project/draft1');
+  assert.ok(!$('.app-shell').inert);
+  $('#leaveSignup').onclick();
+  assert.equal(run('location.hash'),'#/join');
+  run('history.back()');
+  assert.equal(run('labRoute()'),'#/project/draft1');
+  assert.equal(run('state.stacks[0].blocks[0].type'),'linear');
+});
+
+test('signed-in workspace Back returns home without a guest warning', async()=>{
+  const {run,$}=await fixture({restored:true});
+  run("visitPage('#/project/draft1'); backFromWorkspace()");
+  assert.equal(run('location.hash'),'');
+  assert.ok(!$('#leaveDialog').open);
 });
 
 test('guest save prompt stays over the editor without adding a navigation step', async()=>{
@@ -311,7 +398,7 @@ test('at 13 signup sends the profile with the link request and waits for confirm
   await submit();
   assert.equal(run('location.hash'),'#/join/link');
   assert.match($('#accountNote').textContent,/person@example.org/);
-  assert.deepEqual(Object.keys(events.mail[1].data).sort(),['birthday','email','firstName','lastName','password','username']);
+  assert.deepEqual(Object.keys(events.mail[1].data).sort(),['birthday','draft','email','firstName','lastName','password','username']);
   assert.equal(events.mail[1].data.birthday,$('birthday').value);
   run('history.back();history.forward()');
   assert.deepEqual(events.mail.map(m=>m.action),['username','send-link']);

@@ -61,6 +61,14 @@ function nextProjectName(task) {
   return `${prefix} ${number}`;
 }
 
+function currentProject(view = canvasView()) {
+  const title = $('#projectTitle').value.trim() || projects.get(state.projectId)?.title || nextProjectName(state.task);
+  return {
+    ...modelJSON(), id: state.projectId, title, project: title, updated: Date.now(),
+    stacks: structuredClone(state.stacks), view
+  };
+}
+
 function saveProject() {
   if (switchingAccount || !state.projectId || $('.app-shell').inert) return;
   clearTimeout(saveProject.timer);
@@ -71,11 +79,7 @@ function saveProject() {
     status.textContent = 'Guest · Log in to save';
     return;
   }
-  const title = $('#projectTitle').value.trim() || projects.get(state.projectId)?.title || nextProjectName(state.task);
-  const project = {
-    ...modelJSON(), id: state.projectId, title, project: title, updated: Date.now(),
-    stacks: structuredClone(state.stacks), view: canvasView()
-  };
+  const project = currentProject();
   projects.set(project.id, project);
   status.textContent = 'Saving…';
   writeProject('save', project).then(() => {

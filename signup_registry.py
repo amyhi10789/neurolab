@@ -98,7 +98,7 @@ def available(email, username):
 
 
 @firestore.transactional
-def _reserve(tx, db, name, profile, uid, username, verifier, details):
+def _reserve(tx, db, name, profile, uid, username, verifier, details, draft=None):
     owner = (name.get(transaction=tx).to_dict() or {}).get('uid')
     if owner and owner != uid:
         raise HTTPException(409, TAKEN)
@@ -114,12 +114,16 @@ def _reserve(tx, db, name, profile, uid, username, verifier, details):
         tx.set(name, dict(uid=uid, username=username))
     if details:
         write_details(tx, db, uid, details)
+    if draft:
+        project_id, body = draft
+        tx.create(db.collection('users').document(uid).collection('projects').document(project_id),
+                  {'project': body})
 
 
 @cloud_operation
-def reserve(email, username, uid, verifier=None, existing=False, details=None):
+def reserve(email, username, uid, verifier=None, existing=False, details=None, draft=None):
     db, profile, name = refs(email, username)
-    _reserve(db.transaction(), db, name, None if existing else profile, uid, username, verifier, details)
+    _reserve(db.transaction(), db, name, None if existing else profile, uid, username, verifier, details, draft)
 
 
 @firestore.transactional
@@ -129,9 +133,9 @@ def _release(tx, name, uid):
 
 
 @cloud_operation
-def register(email, username, password, details):
+def register(email, username, password, details, draft=None):
     uid = uuid.uuid4().hex
-    reserve(email, username, uid, details=details)
+    reserve(email, username, uid, details=details, draft=draft)
     try:
         auth.create_user(uid=uid, email=email, email_verified=True, display_name=username,
                          password=password, app=app)
@@ -145,6 +149,8 @@ def register(email, username, password, details):
         db, _, name = refs(email, username)
         _release(db.transaction(), name, uid)
         profile_ref(db, uid).set({})
+        if draft:
+            db.collection('users').document(uid).collection('projects').document(draft[0]).set({})
         raise
 
 

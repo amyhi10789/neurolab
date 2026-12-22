@@ -146,6 +146,14 @@ function showChooser(restoring = false) {
   }
 }
 
+function backFromWorkspace() {
+  if (!account) return showChooser();
+  goBack(() => {
+    visitPage('', true);
+    showChooser(true);
+  });
+}
+
 function selectTask(taskKey, saved = null) {
   const task = tasks[taskKey];
   state.task = taskKey;
@@ -494,10 +502,7 @@ function bindEvents() {
     selectTask(button.dataset.task);
   });
   bindProjectEvents();
-  $('#editorBack').onclick = () => goBack(() => {
-    visitPage('', true);
-    showChooser(true);
-  });
+  $('#editorBack').onclick = backFromWorkspace;
   $('.app-shell .brand').addEventListener('click', event => { event.preventDefault(); showChooser(); });
   $('#categoryRail').addEventListener('click', event => {
     const button = event.target.closest('[data-category]');

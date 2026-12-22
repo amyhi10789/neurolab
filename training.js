@@ -98,6 +98,7 @@ function setMode(mode) {
   state.quietCheck = true;                   // and neither should the shape check that follows
   if (state.hasResults) resetResults();      // old results no longer match the model
   renderWorkspace();                         // shows or hides the Advanced fields on blocks
+  $$('[data-setting="batch_size"]').forEach(field => { field.disabled = mode === 'simple'; });   // palette block too
   saveProject();
   $('#speech').textContent = speech;
 }
@@ -156,7 +157,7 @@ function controlHTML(settings, menu = '') {
       ${state.task === 'image' ? `
       <div class="setting-field">
         <span>Batch size <button type="button" class="help setting-help" data-explain="batch" aria-label="Explain batch size">?</button></span>
-        <input aria-label="Batch size" data-setting="batch_size" type="number" min="1" max="256" step="1" required value="${escapeHTML(settings.batch_size ?? DEFAULT_BATCH_SIZE)}">
+        <input aria-label="Batch size" data-setting="batch_size" type="number" min="1" max="256" step="1" required ${state.mode === 'simple' ? 'disabled title="Switch to Advanced mode to change the batch size"' : ''} value="${escapeHTML(settings.batch_size ?? DEFAULT_BATCH_SIZE)}">
       </div>` : ''}
     </div>
     ${menu}
@@ -177,7 +178,8 @@ function bindTraining() {
       return showHelp(button, 'Step size', 'Step size controls how much the model changes after each group of examples.<p>Bigger steps can help it learn faster, but it might jump past a good answer. Smaller steps are more careful and may need more rounds.</p><p>Start at 0.001. If the loss jumps around, try 0.0005.</p>');
     }
     if (button.dataset.explain === 'batch') {
-      return showHelp(button, 'Batch size', 'Batch size is how many images the model studies together before it adjusts what it has learned.<p>With 64 images and a batch size of 16, the model makes 4 updates per round. At 32, it makes 2.</p><p>Smaller batches give more frequent updates. Larger batches use more memory. Try a whole number from 1 to 256.</p>');
+      return showHelp(button, 'Batch size', 'Batch size is how many images the model studies together before it adjusts what it has learned.<p>With 64 images and a batch size of 16, the model makes 4 updates per round. At 32, it makes 2.</p><p>Smaller batches give more frequent updates. Larger batches use more memory. Try a whole number from 1 to 256.</p>' +
+        (state.mode === 'simple' ? '<p><b>Simple mode:</b> batch size is locked. Switch to <b>Advanced</b> to change it.</p>' : ''));
     }
     const selected = button.closest('.setting-field').querySelector('select').value;
     const entries = Object.entries(optimizerHelp).map(([name, description]) =>
@@ -209,16 +211,10 @@ function bindTraining() {
   $('#nextExample').addEventListener('click', () => {
     state.example = (state.example + 1) % state.run.examples.length;
     fillExample();
-    say('New example ready! Press Test to see my prediction.');
+    say(state.run.image ? 'New image ready! Press Test to see my prediction.' : 'New example ready! Press Test to see my prediction.');
   });
   $('#testInputs').addEventListener('submit', event => { event.preventDefault(); testModel(); });
-  $('#testInputs').addEventListener('change', event => {
-    if (event.target.id === 'sampleImage') {
-      state.example = Number(event.target.value);
-      $('#samplePreview').src = state.run.images[state.example];
-    }
-  });
-  $('#testInputs').addEventListener('input', () => say('Press Test to try those values!'));
+  $('#testInputs').addEventListener('input', () => { clearProbabilities(); say('Press Test to try those values!'); });
 }
 
 function say(message) {
@@ -339,7 +335,8 @@ function finishTraining(event) {
   state.abort = null;
   state.hasResults = true;
   state.run = {id: event.run_id, examples: event.examples, images: event.images, actual: event.actual,
-    names: event.class_names, fields: event.feature_names, image: state.task === 'image'};
+    names: event.class_names, fields: event.feature_names, image: state.task === 'image',
+    dataset: trainingSettings().dataset};
   $('#timeMetric').textContent = `${event.seconds.toFixed(1)}s`;
   $('#primaryMetric').textContent = state.task === 'regression'
     ? event.metric.toFixed(2) : `${Math.round(event.metric * 100)}%`;
@@ -497,20 +494,44 @@ async function trainModel() {
 
 // ---- Test panel -------------------------------------------------------------
 function fillExample() {
+  clearProbabilities();
   const run = state.run;
   const fields = $('#testFields');
   if (run.image) {
-    fields.innerHTML = `<img id="samplePreview" alt="Test image" src="${run.images[state.example]}">
-      <label>Test image<select id="sampleImage">${run.examples.map((_, i) =>
-      `<option value="${i}" ${state.example === i ? 'selected' : ''}>Image ${i + 1}</option>`).join('')}</select></label>`;
+    fields.innerHTML = `<img id="samplePreview" alt="Test image ${state.example + 1} of ${run.examples.length}" src="${run.images[state.example]}">
+      <p class="sample-count">Image ${state.example + 1} of ${run.examples.length}</p>`;
   } else {
     fields.innerHTML = run.fields.map((name, i) =>
       `<label>${escapeHTML(name)}<input type="number" step="any" required value="${run.examples[state.example][i]}"></label>`).join('');
   }
 }
 
+// A few bars under the test inputs: how sure the model is about each class (top 3).
+function clearProbabilities() {
+  const box = $('#probBars');
+  box.hidden = true;
+  box.replaceChildren();
+}
+
+function showProbabilities(run, probabilities) {
+  clearProbabilities();
+  if (!Array.isArray(probabilities) || probabilities.length < 2) return false;
+  const box = $('#probBars');
+  const top = probabilities.map((p, i) => ({p, i})).sort((a, b) => b.p - a.p).slice(0, 3);
+  box.innerHTML = `<h4>${probabilities.length > 3 ? 'Top 3 guesses' : 'How sure is the model?'}</h4>` +
+    top.map(({p, i}, rank) => `<div class="prob-row${rank === 0 ? ' top' : ''}">
+      <span class="prob-name" title="${escapeHTML(describeTarget(run, i))}">${escapeHTML(describeTarget(run, i))}</span>
+      <span class="prob-track"><span class="prob-fill" data-width="${(p * 100).toFixed(1)}"></span></span>
+      <span class="prob-pct">${Math.round(p * 100)}%</span></div>`).join('');
+  box.hidden = false;
+  requestAnimationFrame(() => box.querySelectorAll('.prob-fill').forEach(bar => { bar.style.width = `${bar.dataset.width}%`; }));
+  return true;
+}
+
 function describeTarget(run, value) {
-  if (state.task === 'regression') return Number(value).toFixed(2);
+  if (state.task === 'regression') {
+    return run.dataset === 'housing' ? `$${Math.round(Number(value)).toLocaleString('en-US')}` : Number(value).toFixed(2);   // prices in dollars
+  }
   return run.names?.[value] ?? `class ${value}`;
 }
 
@@ -534,6 +555,11 @@ async function testModel() {
       : `${describeTarget(run, result.class)} (${Math.round(result.probabilities[result.class] * 100)}% sure)`;
     const truth = known ? ` The real answer is ${describeTarget(run, run.actual[state.example])}.` : '';
     say(`My prediction is ${answer}.${truth}`);
+    if (showProbabilities(run, result.probabilities)) {
+      // Bring the bars into view; the speech bubble is one scroll up.
+      $('#probBars').scrollIntoView({block: 'nearest', behavior: 'smooth'});
+      return;
+    }
   } catch (error) {
     if (state.run !== run) return;
     say(error instanceof BackendError ? error.message

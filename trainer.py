@@ -14,25 +14,29 @@ OPTIMIZERS = {
     'Adam': torch.optim.Adam, 'AdamW': torch.optim.AdamW,
     'SGD': torch.optim.SGD, 'RMSprop': torch.optim.RMSprop,
 }
-DEFAULT_BATCH_SIZE = 32
-MAX_BATCH_SIZE = 256
+
+DEFAULT_BATCH_SIZE = 32   # server.py uses this too
 MAX_EPOCHS = 500
+MAX_BATCH = 256           # keep in sync with the Batch size box in training.js
+IMAGE_EXAMPLES = 100      # how many test images the Test panel can step through
 
 
-def validate_training(cfg, task):
+def validate_training(cfg, task=None):
     epochs = int(cfg.get('epochs', 20))
     lr = float(cfg.get('learning_rate', 0.001))
     name = cfg.get('optimizer', 'Adam')
+    batch = DEFAULT_BATCH_SIZE
+    if task == 'image':        # only image models have a Batch size setting
+        batch = cfg.get('batch_size', DEFAULT_BATCH_SIZE)
+        if type(batch) is not int or not 1 <= batch <= MAX_BATCH:
+            raise ValueError(f'Batch size must be a whole number between 1 and {MAX_BATCH}.')
     if not 1 <= epochs <= MAX_EPOCHS:
         raise ValueError(f'Rounds must be between 1 and {MAX_EPOCHS}.')
     if not 0 < lr <= 1:
         raise ValueError('Step size must be greater than 0 and at most 1.')
     if name not in OPTIMIZERS:
         raise ValueError(f'Unknown optimizer "{name}".')
-    batch_size = cfg.get('batch_size', DEFAULT_BATCH_SIZE) if task == 'image' else DEFAULT_BATCH_SIZE
-    if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
-        raise ValueError(f'Batch size must be a whole number between 1 and {MAX_BATCH_SIZE}.')
-    return epochs, lr, name, batch_size
+    return epochs, lr, name, batch
 
 
 def r2_score(pred, target):
@@ -129,7 +133,10 @@ def train(spec, seed=0, stop=None):
                'info': info, 'dataset': spec['dataset'], 'feature_names': feature_names,
                'test_x': xv, 'test_y': yv}
     # A few real held-out examples for the Test panel (raw units, not standardized).
-    picks = torch.linspace(0, len(xv) - 1, min(8, len(xv))).long()
+    if xv.dim() == 4:   # images: 100 random test images, so "Next example" keeps showing new ones
+        picks = torch.randperm(len(xv), generator=torch.Generator().manual_seed(0))[:min(IMAGE_EXAMPLES, len(xv))]
+    else:
+        picks = torch.linspace(0, len(xv) - 1, min(8, len(xv))).long()
     if xv.dim() == 2:
         raw = (xv[picks].numpy() * info['std'] + info['mean']).tolist()
         examples = [[round(v, 3) for v in row] for row in raw]

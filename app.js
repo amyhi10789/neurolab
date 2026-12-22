@@ -453,6 +453,7 @@ function resetResults() {
   state.run = null;
   $('#testInputs').hidden = true;
   $('#testFields').replaceChildren();
+  clearProbabilities();
   showSetupHint();
   state.chart = { loss: [], metric: [] };
   $('#chartPlaceholder').style.display = 'flex';

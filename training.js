@@ -1,3 +1,11 @@
+// Numeric models train right in the student's browser (see browser-trainer.js). If that file or
+// its data can't be loaded, everything falls back to the training server, as before.
+(() => {
+  const script = document.createElement('script');
+  script.src = new URL('browser-trainer.js', document.baseURI).href;
+  document.head.append(script);
+})();
+
 // Control fields live on the block. The palette sets defaults for new copies.
 const DEFAULT_BATCH_SIZE = 32;
 
@@ -67,7 +75,6 @@ function countParameters() {
 }
 
 function updateSummary() {
-  refreshCode();
   const count = modelLayers().length;
   const layers = `${count} ${count === 1 ? 'layer' : 'layers'}`;
   const parameters = countParameters();
@@ -202,7 +209,6 @@ function bindTraining() {
     if (!palette) pushHistory();
     else if (trainingSettings() === state.defaults) resetResults();
     settings[key] = field.type === 'number' ? field.valueAsNumber : field.value;
-    refreshCode();
     showSetupHint();
     saveProject();
   }
@@ -223,17 +229,13 @@ function say(message) {
 }
 
 function trainingIssue() {
-  if (state.stacks.some(({blocks}) => blocks.some((block, i) =>
-    block.type === 'control' && i > 0 && isLayer(blocks[i - 1])))) {
-    return 'Move the orange block right under “when Train clicked” so all your layers fit inside it.';
-  }
   const events = state.stacks.flatMap(stack => stack.blocks).filter(block => block.type === 'train');
   if (!events.length) return 'Start with “when Train clicked” from Events at the top of your stack.';
   if (events.length > 1) return 'I found multiple Train events. Keep one to run this model.';
   if (state.stacks.length !== 1) return 'Snap all your blocks under the Train event to make one stack.';
   if (state.stacks[0].blocks[0].type !== 'train') return 'Move “when Train clicked” to the top of your stack.';
   const controls = state.stacks[0].blocks.filter(block => block.type === 'control');
-  if (controls.length !== 1) {
+  if (controls.length !== 1 || controls[0] !== state.stacks[0].blocks[1]) {
     return 'Snap one orange “Train model on” block directly under the Train event.';
   }
   if (!findDataset(controls[0].dataset)) return 'Drag a block from Datasets into the blank slot on the orange block.';
@@ -288,8 +290,22 @@ async function postJSON(path, body, signal) {
   return response;
 }
 
-// Ask the backend whether the layers fit the dataset. Nothing is trained or downloaded.
+// Numeric tasks can train in the browser. Image tasks still use the server.
+function browserTrainable() {
+  return state.task !== 'image' && window.NEUROLAB_BROWSER_TRAINING !== false && typeof BrowserTrainer !== 'undefined';
+}
+
+// Ask whether the layers fit the dataset. Nothing is trained or downloaded.
+// Numeric models are checked right here; anything else is checked by the backend.
 async function checkShapes(signal) {
+  if (browserTrainable()) {
+    const dataset = findDataset(trainingSettings().dataset);
+    try {
+      if (dataset) return BrowserTrainer.checkShapes(modelJSON(), dataset.inputs, dataset.outputs);
+    } catch (error) {
+      if (!(error instanceof BrowserTrainer.BrowserUnavailable)) throw error;
+    }
+  }
   const response = await postJSON('/validate', modelJSON(), signal);
   return response.json();   // {ok: true, input_shape} or {ok: false, message}
 }
@@ -312,6 +328,7 @@ function liveShapeCheck() {
 }
 
 function failTraining(message) {
+  state.browserControl = null;
   resetResults();       // clears the chart, buttons and status chip
   say(message);
 }
@@ -319,11 +336,7 @@ function failTraining(message) {
 function showEpoch(event) {
   state.chart.loss.push(event.val_loss);
   state.chart.metric.push(event.val_metric);
-  // A network read may contain many rounds. Paint only once per screen refresh.
-  if (!state.chartFrame) state.chartFrame = requestAnimationFrame(() => {
-    state.chartFrame = null;
-    if (state.chart.loss.length) drawChart($('#chartMetric').value);
-  });
+  drawChart($('#chartMetric').value);
   $('#primaryMetric').textContent = state.task === 'regression'
     ? event.val_metric.toFixed(2) : `${Math.round(event.val_metric * 100)}%`;
   $('#lossMetric').textContent = event.val_loss.toFixed(3);
@@ -336,7 +349,8 @@ function finishTraining(event) {
   state.hasResults = true;
   state.run = {id: event.run_id, examples: event.examples, images: event.images, actual: event.actual,
     names: event.class_names, fields: event.feature_names, image: state.task === 'image',
-    dataset: trainingSettings().dataset};
+    dataset: trainingSettings().dataset, browser: !!event.browser};
+  state.browserControl = null;
   $('#timeMetric').textContent = `${event.seconds.toFixed(1)}s`;
   $('#primaryMetric').textContent = state.task === 'regression'
     ? event.metric.toFixed(2) : `${Math.round(event.metric * 100)}%`;
@@ -382,16 +396,15 @@ function formatTime(seconds) {
 // Progress comes from the server: "progress" events carry the batch inside the current epoch,
 // "epoch" events mark a finished epoch. The time left is a simple estimate from the pace so far.
 function showProgress(event) {
-  const inEpoch = event.type === 'progress' ? (event.fraction ?? event.batch / event.batches) : 1;
+  const inEpoch = event.type === 'progress' ? event.batch / event.batches : 1;
   const fraction = Math.min(1, (event.epoch - 1 + inEpoch) / event.epochs);
   const elapsed = (performance.now() - state.trainStart) / 1000;
   const left = fraction > 0.03 && elapsed > 2 ? elapsed / fraction - elapsed : null;
-  const percent = Math.floor(fraction * 100);
-  $('#progressBar').classList.remove('preparing');
-  $('#progressFill').style.width = `${fraction * 100}%`;
+  const percent = Math.round(fraction * 100);
+  $('#progressFill').style.width = `${percent}%`;
   $('#progressBar').setAttribute('aria-valuenow', percent);
   if (state.stopping) return;
-  $('#progressText').textContent = `${event.phase === 'Scoring' ? 'Scoring · ' : ''}Round ${event.epoch} of ${event.epochs} · ${percent}%` +
+  $('#progressText').textContent = `Epoch ${event.epoch} of ${event.epochs} · ${percent}%` +
     (left === null ? '' : ` · about ${formatTime(left)} left`);
 }
 
@@ -400,6 +413,13 @@ async function stopTraining() {
   if (!state.streaming) {                       // still checking shapes: nothing to wait for
     resetResults();
     return say('Stopped.');
+  }
+  if (state.browserControl) {                   // training in this browser: it stops after the current batch
+    state.stopping = true;
+    state.browserControl.stop = true;
+    updateTrainButtons();
+    $('#progressText').textContent = 'Stopping…';
+    return;
   }
   state.stopping = true;                        // the server finishes the current batch, then sends "done"
   updateTrainButtons();
@@ -428,67 +448,81 @@ async function trainModel() {
   state.abort = {abort() { controller.abort(); if (state.streaming) sendStop(trainId); }};
   state.training = true;
   $('#progressFill').style.width = '0%';
-  $('#progressBar').removeAttribute('aria-valuenow');
-  $('#progressBar').classList.add('preparing');
-  let phase = 'Connecting to the training server';
-  const started = performance.now();
-  function showPhase() {
-    if (!phase || state.stopping || state.trainId !== trainId || !state.training) return;
-    const seconds = Math.floor((performance.now() - started) / 1000);
-    $('#progressText').textContent = phase + '…' + (seconds ? ' ' + seconds + ' s' : '');
-  }
-  showPhase();
-  const clock = setInterval(showPhase, 1000);
+  $('#progressText').textContent = 'Checking your layers…';
   updateTrainButtons();
-  say('Getting ready to train…');
+  say('Checking that your layers fit the data…');
   $('#runStatus').className = 'status-chip training';
-  $('#runStatus').innerHTML = '<span></span> Preparing';
+  $('#runStatus').innerHTML = '<span></span> Checking';
   try {
-    // /train checks shapes before loading data. Avoid building a second model here.
-    const response = await postJSON('/train', {...modelJSON(), train_id: trainId}, controller.signal);
-    if (controller.signal.aborted) return;
-    state.streaming = true;
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '', finished = false;
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (controller.signal.aborted) return;
-      if (done) break;
-      buffer += decoder.decode(value, {stream: true});
-      let end;
-      while ((end = buffer.indexOf('\n')) >= 0) {       // one JSON event per line
-        const text = buffer.slice(0, end).trim();
-        buffer = buffer.slice(end + 1);
-        if (!text) continue;
-        const event = JSON.parse(text);
-        if (event.type === 'starting' || event.type === 'phase') {
-          phase = event.message || 'Loading PyTorch';
-          showPhase();
-          continue;
-        }
-        if (phase && (event.type === 'progress' || event.type === 'epoch')) {
-          phase = '';
-          clearInterval(clock);
-          state.trainStart = performance.now();
-          if (!state.stopping) say('Training model…');
-          $('#runStatus').innerHTML = '<span></span> Training';
-          $('#chartPlaceholder').style.display = 'none';
-          $('#resultsChart').style.display = 'block';
-        }
-        if (event.type === 'epoch') showEpoch(event);
-        else if (event.type === 'progress') showProgress(event);
-        else if (event.type === 'error') throw new BackendError(event.message);
-        else if (event.type === 'done') { finishTraining(event); finished = true; }
+    const check = await checkShapes(controller.signal);
+    if (!check.ok) throw new BackendError(check.message);
+
+    // Numeric models train in this browser when their data and TensorFlow.js are available.
+    let inBrowser = false;
+    if (browserTrainable()) {
+      $('#progressText').textContent = 'Getting ready…';
+      try {
+        await BrowserTrainer.loadTF();
+        await BrowserTrainer.loadDataset(trainingSettings().dataset);
+        inBrowser = true;
+      } catch (error) {
+        if (!(error instanceof BrowserTrainer.BrowserUnavailable)) throw error;   // otherwise: use the server
       }
+      if (controller.signal.aborted) return;
     }
-    if (!finished) throw new BackendError('Training stopped before it finished. Try again.');
+
+    say('Training model…');
+    state.trainStart = performance.now();
+    $('#progressText').textContent = 'Starting…';
+    $('#runStatus').innerHTML = '<span></span> Training';
+    $('#chartPlaceholder').style.display = 'none';
+    $('#resultsChart').style.display = 'block';
+    state.streaming = true;
+    let finished = false;
+    const handle = event => {
+      if (event.type === 'epoch') showEpoch(event);
+      else if (event.type === 'progress') showProgress(event);
+      else if (event.type === 'error') throw new BackendError(event.message);
+      else if (event.type === 'done') { finishTraining(event); finished = true; }
+    };
+    if (inBrowser) {
+      const control = {stop: false, cancel: false};
+      state.browserControl = control;
+      // Editing the blocks mid-run (resetResults) cancels the run.
+      state.abort = {abort() { controller.abort(); control.cancel = true; }};
+      try {
+        for await (const event of BrowserTrainer.train(modelJSON(), trainingSettings().dataset, control)) handle(event);
+      } catch (error) {
+        if (error instanceof BrowserTrainer.ModelProblem) throw new BackendError(error.message);
+        if (error instanceof BackendError || error.name === 'AbortError') throw error;
+        throw new BackendError(`Training hit a problem in your browser: ${error.message || error}`);
+      } finally {
+        state.browserControl = null;
+      }
+      if (control.cancel) return;
+      if (!finished) throw new BackendError('Training stopped before it finished. Try again.');
+    } else {
+      const response = await postJSON('/train', {...modelJSON(), train_id: trainId}, controller.signal);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        let end;
+        while ((end = buffer.indexOf('\n')) >= 0) {       // one JSON event per line
+          const text = buffer.slice(0, end).trim();
+          buffer = buffer.slice(end + 1);
+          if (text) handle(JSON.parse(text));
+        }
+      }
+      if (!finished) throw new BackendError('Training stopped before it finished. Try again.');
+    }
   } catch (error) {
-    if (controller.signal.aborted || error.name === 'AbortError') return;
+    if (error.name === 'AbortError') return;      // the student edited their blocks mid-run
     failTraining(error instanceof BackendError ? error.message
       : `I can't reach the training server at ${API}. Is it running?`);
-  } finally {
-    clearInterval(clock);
   }
 }
 
@@ -548,8 +582,8 @@ async function testModel() {
     known = body.values.every((v, i) => v === run.examples[state.example][i]);
   }
   try {
-    const response = await postJSON('/predict', body);
-    const result = await response.json();
+    const result = run.browser ? BrowserTrainer.predict(body.values)
+      : await (await postJSON('/predict', body)).json();
     if (state.run !== run) return;
     const answer = result.value !== undefined ? describeTarget(run, result.value)
       : `${describeTarget(run, result.class)} (${Math.round(result.probabilities[result.class] * 100)}% sure)`;
@@ -562,7 +596,8 @@ async function testModel() {
     }
   } catch (error) {
     if (state.run !== run) return;
-    say(error instanceof BackendError ? error.message
+    say(error instanceof BackendError || (run.browser && error instanceof BrowserTrainer.ModelProblem) ? error.message
+      : run.browser ? `I couldn't test the model: ${error.message || error}`
       : `I can't reach the training server at ${API}. Is it running?`);
   }
   $('.panel-scroll').scrollTop = 0;

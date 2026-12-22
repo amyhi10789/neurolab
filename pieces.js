@@ -38,7 +38,7 @@ function drawControl(control) {
     Q${left} ${floor} ${left+10} ${floor} H${left+24} ${socket}
     H${w-10} Q${w} ${floor} ${w} ${floor+10}
     V${bottom-10} Q${w} ${bottom} ${w-10} ${bottom}
-    H65 ${tab} H12 Q1 ${bottom} 1 ${bottom-11} Z`);
+    H12 Q1 ${bottom} 1 ${bottom-11} Z`);
 }
 
 const outlineObserver = new ResizeObserver(entries => {

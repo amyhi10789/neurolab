@@ -6,12 +6,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=history3" />
+  <link rel="stylesheet" href="styles.css?v=profiles1" />
   <meta name="referrer" content="no-referrer" />
   <link rel="icon" href="brain.svg" />
 </head>
 
 <body>
+  <aside id="emailBanner" hidden aria-label="Personal email reminder">
+    <span id="bannerText"></span>
+    <button type="button" id="bannerAction">Add my email</button>
+  </aside>
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <form id="settingsForm" class="profile-form">
+      <header>
+        <h2 id="settingsTitle">Account settings</h2>
+        <button type="button" id="settingsClose" aria-label="Close settings">×</button>
+      </header>
+      <p id="settingsUser"></p>
+      <fieldset id="settingsFields" disabled>
+        <div class="name-pair">
+          <label>First name<input name="firstName" autocomplete="given-name" maxlength="60" required></label>
+          <label>Last name<input name="lastName" autocomplete="family-name" maxlength="60" required></label>
+        </div>
+        <label><span>Birthday <output id="settingsAge"></output></span>
+          <input name="birthday" type="date" required autocomplete="bday">
+        </label>
+        <label id="contactLabel"><span id="contactCaption">Email</span>
+          <input name="email" type="email" maxlength="254" autocomplete="email">
+        </label>
+        <small id="settingsHint"></small>
+        <label>Current password
+          <input name="password" type="password" autocomplete="current-password" maxlength="128" required>
+        </label>
+      </fieldset>
+      <p id="settingsStatus" role="status"></p>
+      <button class="primary-action" id="saveSettings" type="submit" disabled>Save changes</button>
+    </form>
+  </dialog>
+  <main id="actionPage" hidden>
+    <form class="profile-form" id="actionForm">
+      <div class="brand"><img src="brain.svg" alt="">NeuroLab</div>
+      <h1 id="actionTitle"></h1>
+      <p id="actionNote" role="status"></p>
+      <fieldset id="newPasswordFields" disabled hidden>
+        <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <small>Use at least 12 characters.</small>
+        <label>Repeat new password<input name="repeat" type="password" autocomplete="new-password" maxlength="128" required></label>
+      </fieldset>
+      <p id="actionError" role="alert" hidden></p>
+      <button class="primary-action" id="actionSubmit" type="submit">Confirm</button>
+      <a id="actionHome" href="/">Back to NeuroLab</a>
+    </form>
+  </main>
   <main id="permissionPage" aria-labelledby="permissionTitle" hidden>
     <a href="/" id="permissionHome" class="ghost-button">← Back to NeuroLab</a>
     <section>
@@ -23,7 +69,8 @@
           <h2>What are you approving?</h2>
           <p>Your child can build and test models, then save private projects. They can also use NeuroLab as a guest
             without saving.</p>
-          <p>Firebase handles their email, username and sign-in. Firestore stores project names, blocks, settings and
+          <p>NeuroLab saves your child's name and birthday privately. Your email receives password resets and birthday corrections. At 13, your child can verify a personal email to manage their account.</p>
+          <p>Firebase handles their username and sign-in. No child email is needed. Firestore stores project names, blocks, settings and
             layouts. NeuroLab processes training settings and test inputs.</p>
           <p>Gmail delivers these emails. Reply to the request to review or delete information, or withdraw permission.
           </p>
@@ -38,7 +85,7 @@
   </main>
   <div class="app-shell" inert>
     <header class="topbar">
-      <button class="icon-button" id="editorBack" type="button" aria-label="Back" title="Back">
+      <button class="icon-button" id="editorBack" type="button" aria-label="Back" title="Back" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M20 12H4m7-7-7 7 7 7" />
         </svg>
@@ -254,7 +301,6 @@
   </div>
 
   <div class="modal-backdrop active" id="taskModal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
-    <button type="button" class="ghost-button" id="chooserBack" hidden>← Back</button>
     <div class="account-actions">
       <a class="join-button" href="#/join">Join NeuroLab</a>
       <a class="account-button" href="#/login">Log in</a>
@@ -264,7 +310,6 @@
       <h1 id="taskModalTitle">What will your model do?</h1>
       <p class="modal-subtitle">Choose a task to start building.</p>
       <div class="task-options" id="taskOptions"></div>
-      <button type="button" id="resumeProject" class="ghost-button" hidden></button>
     </div>
   </div>
 
@@ -282,6 +327,10 @@
           <path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
         </svg>
         My projects
+      </button>
+      <button type="button" class="settings-button" aria-controls="settingsDialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+        Account settings
       </button>
       <button type="button" class="logout-button">
         <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -358,27 +407,16 @@
     <form id="accountForm">
       <div class="brand"><img src="brain.svg" alt="">NeuroLab</div>
       <h1 id="accountTitle">Log in</h1>
-      <div id="signupProgress" hidden>
-        <small id="signupStep"></small>
-        <progress id="signupBar" aria-label="Account setup"></progress>
-      </div>
       <p id="accountNote" role="status"></p>
-      <div id="parentOptions" hidden>
-        <label>Parent or guardian email
-          <input name="guardian" type="email" required disabled maxlength="254" autocomplete="off" autocapitalize="none"
-            spellcheck="false">
-        </label>
-        <button id="parentLogin" type="button">Log in</button>
-      </div>
       <div id="credentials">
-        <label>Email
-          <input name="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false">
+        <label id="emailLabel"><span id="emailCaption">Email</span>
+          <input name="email" type="email" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false">
         </label>
-        <small id="emailHint" hidden>A verification code will be sent to this email.</small>
+        <small id="emailHint" hidden>We’ll send you a link to confirm your account.</small>
         <div id="usernameStep" hidden>
           <label>Username
             <input name="username" type="text" required disabled maxlength="20" minlength="3"
-              pattern="[A-Za-z0-9_]{3,20}" autocomplete="nickname" autocapitalize="none" spellcheck="false"
+              pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" autocapitalize="none" spellcheck="false"
               placeholder="ex. codingmaster123" aria-describedby="usernameHint">
           </label>
           <small id="usernameHint">Use 3–20 letters, numbers or underscores.</small>
@@ -390,12 +428,11 @@
         <small id="passwordHint">Use at least 12 characters.</small>
         <button id="forgotPassword" type="button">Forgot password?</button>
       </div>
-      <div id="codeStep" hidden>
-        <label>Verification code
-          <input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required disabled
-            autocomplete="one-time-code">
+      <div id="parentOptions" hidden>
+        <label>Parent or guardian email
+          <input name="guardian" type="email" required disabled maxlength="254" autocomplete="off" autocapitalize="none"
+            spellcheck="false">
         </label>
-        <button type="button" id="resendCode">Resend code</button>
       </div>
       <div id="detailsStep" hidden>
         <label>First name
@@ -451,13 +488,14 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="help-popover" id="helpPopover" role="dialog" aria-modal="false"></div>
 
-  <script src="pieces.js?v=control1"></script>
-  <script src="workspace.js?v=image2"></script>
-  <script src="projects.js?v=history3"></script>
-  <script src="training.js?v=image2"></script>
+  <script src="pieces.js?v=batch1"></script>
+  <script src="workspace.js?v=batch1"></script>
+  <script src="projects.js?v=usernames1"></script>
+  <script src="training.js?v=batch1"></script>
   <script src="firebase-config.js?v=cloud1"></script>
-  <script src="accounts.js?v=emailhint1"></script>
-  <script src="app.js?v=guest-dialog1"></script>
+  <script src="profile.js?v=profiles1"></script>
+  <script src="accounts.js?v=profiles1"></script>
+  <script src="app.js?v=profiles1"></script>
 </body>
 
 </html>

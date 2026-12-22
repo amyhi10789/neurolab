@@ -1,6 +1,7 @@
 /* NeuroLab prototype — dependency-free so it can run from any static server. */
 
 const icons = {
+  flatten: '<svg viewBox="0 0 24 24"><path d="M3 12h18M8 6l4 3 4-3M12 9V2M8 18l4-3 4 3M12 15v7"/></svg>',
   datasets: '<svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg>',
   control: '<svg viewBox="0 0 24 24"><path d="M20 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3H8V8Z"/></svg>',
   events: '<svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>',
@@ -20,6 +21,7 @@ const categoryMeta = {
   control: { label: 'Control', color: '#ffcf9d', icon: icons.control },
   datasets: { label: 'Datasets', color: '#ace6ed', icon: icons.datasets },
   basic: { label: 'Basic layers', color: '#ffbccc', icon: icons.basic },
+  flatten: { label: 'Flatten', color: '#e2edab', icon: icons.flatten, imageOnly: true },
   convolution: { label: 'Convolution', color: '#ffaca5', icon: icons.convolution, imageOnly: true },
   activation: { label: 'Activations', color: '#dac3ff', icon: icons.activation },
   pooling: { label: 'Pooling', color: '#bcdcff', icon: icons.pooling, imageOnly: true },
@@ -28,12 +30,21 @@ const categoryMeta = {
 };
 
 const blockCatalog = {
-  control: { name: 'Train model with', category: 'control', signature: 'Train model with dataset, rounds, step size, optimizer', summary: 'Wrap your layers in this block.', help: 'Snap this block under a Train event. Drag a block from Datasets into the blank slot, then snap layers into the opening below. Each round is one pass through the examples. Step size controls how much the model changes as it learns. The optimizer decides how to update the weights.' },
+  control: {
+    name: 'Train model on', category: 'control', summary: 'Wrap your layers in this block.',
+    get signature() {
+      return this.name + ' dataset, rounds, step size, optimizer' + (state.task === 'image' ? ', batch size' : '');
+    },
+    get help() {
+      return 'Snap this block under a Train event. Drag a block from Datasets into the blank slot, then snap layers into the opening below. Each round is one pass through the examples. Step size controls how much the model changes as it learns. The optimizer decides how to update the weights.' +
+        (state.task === 'image' ? ' Batch size sets how many images the model sees before each update.' : '');
+    }
+  },
   train: { name: 'when Train clicked', signature: 'when Train clicked', category: 'events', summary: 'Marks where training starts.', help: 'Snap your layers into one stack with this event at the top. The Train label shows which event starts the stack. Press <strong>Train model</strong> in the Training lab to run it.' },
   linear: { name: 'nn.Linear', signature: 'nn.Linear(in_features, out_features)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces.', params: [{ key: 'in_features', label: 'in_features', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out_features', value: 16, type: 'number', min: 1 }] },
   identity: { name: 'nn.Identity', signature: 'nn.Identity()', category: 'basic', summary: 'Passes data through without changing it.', help: 'An Identity layer returns its input unchanged. It is useful as a placeholder while you experiment with different model shapes.', params: [] },
-  flatten: { name: 'nn.Flatten', signature: 'nn.Flatten()', category: 'basic', imageOnly: true, summary: 'Turns image grids into one long list.', help: 'Flatten keeps the batch dimension and combines the other dimensions into a single feature vector, often before a Linear layer.', params: [] },
-  unflatten: { name: 'nn.Unflatten', signature: 'nn.Unflatten(dim, size)', category: 'basic', imageOnly: true, summary: 'Reshapes a feature list back into a grid.', help: 'Unflatten expands the dimension you choose with <code>dim</code>. Enter each new dimension in its own size box. For example, 16 × 4 × 4 turns 256 values into 16 grids with 4 rows and 4 columns each.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }, { key: 'unflattened_size', label: 'size', value: [16, 4, 4], type: 'dimensions' }] },
+  flatten: { name: 'nn.Flatten', signature: 'nn.Flatten()', category: 'flatten', summary: 'Turns image grids into one long list.', help: 'Flatten keeps the batch dimension and combines the other dimensions into a single feature vector, often before a Linear layer.', params: [] },
+  unflatten: { name: 'nn.Unflatten', signature: 'nn.Unflatten(dim, size)', category: 'flatten', summary: 'Reshapes a feature list back into a grid.', help: 'Unflatten expands the dimension you choose with <code>dim</code>. Enter each new dimension in its own size box. For example, 16 × 4 × 4 turns 256 values into 16 grids with 4 rows and 4 columns each.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }, { key: 'unflattened_size', label: 'size', value: [16, 4, 4], type: 'dimensions' }] },
   conv2d: { name: 'nn.Conv2d', signature: 'nn.Conv2d(in, out, kernel)', category: 'convolution', summary: 'Scans images to learn visual patterns.', help: 'A 2D convolution learns small filters that slide over an image. <code>in_channels</code> is usually 1 for grayscale or 3 for RGB.', params: [{ key: 'in_channels', label: 'in', value: 1, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 16, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }] },
   convtranspose2d: { name: 'nn.ConvTranspose2d', signature: 'nn.ConvTranspose2d(in, out, kernel)', category: 'convolution', summary: 'Learns to grow a smaller grid into a larger one.', help: 'A transposed convolution increases spatial size with learned filters. It is common in image generators and decoders.', params: [{ key: 'in_channels', label: 'in', value: 16, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 8, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }] },
   relu: { name: 'nn.ReLU', signature: 'nn.ReLU()', category: 'activation', summary: 'Keeps positive values and changes negatives to zero.', help: 'ReLU adds non-linearity by computing <code>max(0, x)</code>. It is fast and is a strong default between learned layers.', params: [] },
@@ -123,16 +134,14 @@ function showChooser(restoring = false) {
   $('.app-shell').inert = true;
   $('#taskModal').classList.add('active');
   if (restoring !== true) visitPage('');
-  $('#chooserBack').hidden = !history.state?.fromLab;
-  updateResumeProject();
-}
-
-function updateResumeProject() {
-  const recent = recentProjects()[0];
-  $('#resumeProject').hidden = !recent;
-  if (recent) {
-    $('#resumeProject').dataset.projectId = recent.id;
-    $('#resumeProject').textContent = `Continue ${recent.title} · ${tasks[recent.task].name} →`;
+  if (!account && state.projectId) {
+    clearTimeout(saveProject.timer);
+    saveProject.timer = null;
+    state.abort?.abort();
+    state.projectId = null;
+    state.stacks = [];
+    state.history = [];
+    resetResults();
   }
 }
 
@@ -154,6 +163,7 @@ function selectTask(taskKey, saved = null) {
     dataset: null,
     learning_rate: saved?.training?.learning_rate ?? .001,
     epochs: saved?.training?.epochs ?? 20,
+    ...(taskKey === 'image' && {batch_size: saved?.training?.batch_size ?? DEFAULT_BATCH_SIZE}),
     optimizer: saved?.training?.optimizer || 'Adam'
   };
   $('#chartMetric').value = 'loss';
@@ -243,7 +253,7 @@ function flattenedInputs(dataset, layers) {
     } else if (['maxpool2d', 'avgpool2d'].includes(layer.type)) {
       size = Math.floor(size / layer.kernel_size);
     } else if (!['activation', 'normalization', 'dropout'].includes(blockCatalog[layer.type].category)
-               && layer.type !== 'identity') return null;
+      && layer.type !== 'identity') return null;
   }
   return null;
 }
@@ -323,7 +333,9 @@ function toggleLab(open) {
 }
 
 function modelJSON() {
-  const { dataset, learning_rate, epochs, optimizer } = trainingSettings();
+  const { dataset, learning_rate, epochs, optimizer, batch_size } = trainingSettings();
+  const training = { learning_rate, epochs, optimizer };
+  if (state.task === 'image') training.batch_size = batch_size ?? DEFAULT_BATCH_SIZE;
   return {
     project: $('#projectTitle').value,
     task: state.task,
@@ -334,7 +346,7 @@ function modelJSON() {
       catalog.params.forEach(param => { params[param.key] = block[param.key] ?? param.value; });
       return { type: catalog.name.replace('nn.', ''), params };
     }),
-    training: { learning_rate, epochs, optimizer }
+    training
   };
 }
 
@@ -432,7 +444,6 @@ function bindEvents() {
     visitPage('', true);
     showChooser(true);
   });
-  $('#chooserBack').onclick = () => history.back();
   $('.app-shell .brand').addEventListener('click', event => { event.preventDefault(); showChooser(); });
   $('#categoryRail').addEventListener('click', event => {
     const button = event.target.closest('[data-category]');
@@ -463,7 +474,7 @@ function bindEvents() {
       const controls = state.stacks.flatMap(s => s.blocks).filter(b => b.type === 'control');
       const target = controls.find(b => b.id === state.datasetTarget)
         || controls.find(b => !b.dataset) || controls[0];
-      if (!target) return showToast('Add a “Train model with” block from Control first.');
+      if (!target) return showToast('Add a “Train model on” block from Control first.');
       placeDataset(dataset.closest('.dataset-block').dataset.datasetId, target);
       $('#blockLibrary').classList.remove('open');
       return;
@@ -598,6 +609,10 @@ function bindEvents() {
 }
 
 async function init() {
+  if (location.search.startsWith('?account=')) {
+    $('.app-shell').hidden = $('#taskModal').hidden = true;
+    return initAccountAction();
+  }
   if (location.search === '?parent=1') {
     $('.app-shell').hidden = $('#taskModal').hidden = true;
     return initPermissionPage();

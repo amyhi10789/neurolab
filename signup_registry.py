@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import requests
 import uuid
 from functools import wraps
 
@@ -40,7 +41,7 @@ def cloud_operation(fn):
             raise HTTPException(409, REGISTERED) from None
         except (GoogleAPIError, FirebaseError, GoogleAuthError, OSError, ValueError) as error:
             # Shows the real reason in the server window. Never logs emails or passwords.
-            logging.getLogger('uvicorn.error').error('Account service failed: %r', error)
+            logging.getLogger('uvicorn.error').error('Account service failed: %s', type(error).__name__)
             raise HTTPException(503, 'Could not reach the account service. Please try again.') from None
     return call
 
@@ -57,6 +58,33 @@ def refs(email, username=None):
 
 
 @cloud_operation
+def username_owner(username):
+    _, _, name = refs('', username)
+    return (name.get(timeout=8).to_dict() or {}).get('uid')
+
+
+def child_identifier(uid):
+    # Firebase password sign-in needs an email-shaped ID. This domain cannot receive mail.
+    return f'{uid}@children.neurolab.invalid'
+
+
+def profile_ref(db, uid):
+    return db.collection('accountProfiles').document(uid)
+
+
+def guardian_ref(db, email):
+    key = hashlib.sha256(email.strip().casefold().encode()).hexdigest()
+    return db.collection('guardianAccounts').document(key)
+
+
+def write_details(writer, db, uid, details):
+    writer.set(profile_ref(db, uid), details, merge=True)
+    if details.get('guardian'):
+        writer.set(guardian_ref(db, details['guardian']),
+                   {'children': firestore.ArrayUnion([uid])}, merge=True)
+
+
+@cloud_operation
 def available(email, username):
     db, profile, name = refs(email, username)
     for doc in db.get_all([profile, name], timeout=8):
@@ -68,7 +96,7 @@ def available(email, username):
 
 
 @firestore.transactional
-def _reserve(tx, name, profile, uid, username, verifier):
+def _reserve(tx, db, name, profile, uid, username, verifier, details):
     owner = (name.get(transaction=tx).to_dict() or {}).get('uid')
     if owner and owner != uid:
         raise HTTPException(409, TAKEN)
@@ -82,12 +110,14 @@ def _reserve(tx, name, profile, uid, username, verifier):
             tx.set(profile, dict(uid=uid, username=username, verifier=verifier))
     if not owner:
         tx.set(name, dict(uid=uid, username=username))
+    if details:
+        write_details(tx, db, uid, details)
 
 
 @cloud_operation
-def reserve(email, username, uid, verifier=None, existing=False):
+def reserve(email, username, uid, verifier=None, existing=False, details=None):
     db, profile, name = refs(email, username)
-    _reserve(db.transaction(), name, None if existing else profile, uid, username, verifier)
+    _reserve(db.transaction(), db, name, None if existing else profile, uid, username, verifier, details)
 
 
 @firestore.transactional
@@ -97,9 +127,9 @@ def _release(tx, name, uid):
 
 
 @cloud_operation
-def register(email, username, password):
+def register(email, username, password, details):
     uid = uuid.uuid4().hex
-    reserve(email, username, uid)
+    reserve(email, username, uid, details=details)
     try:
         auth.create_user(uid=uid, email=email, email_verified=True, display_name=username,
                          password=password, app=app)
@@ -112,21 +142,22 @@ def register(email, username, password):
             pass
         db, _, name = refs(email, username)
         _release(db.transaction(), name, uid)
+        profile_ref(db, uid).set({})
         raise
 
 
 @cloud_operation
-def first_login(email, password):
+def first_login(email, password, uid):
     _, profile, _ = refs(email)
     row = profile.get(timeout=8).to_dict() or {}
-    if not row.get('verifier'):
+    if not row.get('verifier') or row.get('uid') != uid:
         return False
     try:
         hasher.verify(row['verifier'], password)
     except VerificationError:
         return False
     try:
-        auth.create_user(uid=row['uid'], email=email, email_verified=True,
+        auth.create_user(uid=row['uid'], email=email, email_verified=False,
                          display_name=row['username'], password=password, app=app)
     except (auth.EmailAlreadyExistsError, auth.UidAlreadyExistsError):
         if auth.get_user_by_email(email, app=app).uid != row['uid']:
@@ -134,6 +165,39 @@ def first_login(email, password):
     # Replace the entire temporary record. Firebase now handles the password.
     profile.set({'uid': row['uid']})
     return True
+
+
+@cloud_operation
+def login_address(username, password):
+    """Resolve a name privately. Never disclose an address before verifying its password."""
+    uid = username_owner(username)
+    if not uid:
+        return None
+    try:
+        user = auth.get_user(uid, app=app)
+    except auth.UserNotFoundError:
+        address = child_identifier(uid)
+        return address if first_login(address, password, uid) else None
+    if user.disabled or not user.email:
+        return None
+    # Use the same public Firebase web API key as the browser.
+    config = Path(__file__).with_name('firebase-config.js').read_text(encoding='utf-8')
+    key = re.search(r"""\bapiKey\s*:\s*["']([^"']+)["']""", config)
+    if not key:
+        raise HTTPException(503, 'Cloud accounts are not connected yet.')
+    response = requests.post(
+        'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',
+        params={'key': key[1]}, timeout=10, allow_redirects=False,
+        json={'email': user.email, 'password': password, 'returnSecureToken': True})
+    result = response.json()
+    if response.status_code == 200:
+        return user.email if result.get('localId') == uid and result.get('idToken') else None
+    reason = result.get('error', {}).get('message', '')
+    if reason in ('INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'USER_DISABLED'):
+        return None
+    if response.status_code == 429 or reason.startswith('TOO_MANY_ATTEMPTS'):
+        raise HTTPException(429, 'Too many attempts. Please try again later.')
+    raise HTTPException(503, 'Could not reach the account service. Please try again.')
 
 
 @cloud_operation

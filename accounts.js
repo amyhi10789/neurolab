@@ -21,14 +21,15 @@ async function connectAuth() {
   ]);
   const auth = sdk.getAuth(app.initializeApp(firebaseConfig));
   await auth.authStateReady();
-  return {auth, sdk};
+  return { auth, sdk };
 }
 
 function accountMessage(err) {
   const messages = {
     'auth/email-already-in-use': 'This email is already registered. Try logging in.',
-    'auth/invalid-credential': 'Check your email and password and try again.',
+    'auth/invalid-credential': 'Check your username and password and try again.',
     'auth/invalid-email': 'Enter a valid email address.',
+    'auth/user-token-expired': 'Your account changed. Log in again to continue.',
     'auth/too-many-requests': 'Please wait a little before trying again.',
     'auth/weak-password': 'Choose a stronger password.'
   };
@@ -40,9 +41,11 @@ async function cloudRequest(user, suffix = '', options = {}) {
   const token = await user.getIdToken();
   const url = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(firebaseConfig.projectId) +
     '/databases/(default)/documents/users/' + encodeURIComponent(user.uid) + '/projects';
-  return firebaseRequest(url + suffix, {...options, headers: {
-    Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'
-  }});
+  return firebaseRequest(url + suffix, {
+    ...options, headers: {
+      Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'
+    }
+  });
 }
 
 async function cloudProjects(user) {
@@ -54,7 +57,7 @@ async function cloudProjects(user) {
       try {
         const project = JSON.parse(doc.fields.project.stringValue);
         if (Object.hasOwn(tasks, project.task) && Array.isArray(project.stacks)) {
-          list.push({...project, id: doc.name.split('/').pop()});
+          list.push({ ...project, id: doc.name.split('/').pop() });
         }
       } catch { /* Skip an unreadable project without hiding the others. */ }
     }
@@ -66,12 +69,12 @@ async function cloudProjects(user) {
 function writeProject(action, project) {
   const owner = account;
   const suffix = '/' + encodeURIComponent(project.id);
-  const options = action === 'delete' ? {method: 'DELETE'} : {
-    method: 'PATCH', body: JSON.stringify({fields: {project: {stringValue: JSON.stringify(project)}}})
+  const options = action === 'delete' ? { method: 'DELETE' } : {
+    method: 'PATCH', body: JSON.stringify({ fields: { project: { stringValue: JSON.stringify(project) } } })
   };
   pendingWrites++;
   const result = writes.then(() => cloudRequest(owner, suffix, options)).finally(() => pendingWrites--);
-  writes = result.catch(() => {});
+  writes = result.catch(() => { });
   return result;
 }
 
@@ -122,14 +125,15 @@ function ageOnDate(value, today = new Date()) {
 
 async function signupRequest(action, data) {
   const response = await fetch(API + '/signup/' + action, {
-    method: 'POST', headers: {'Content-Type':'application/json'},
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     cache: 'no-store', body: JSON.stringify(data), signal: AbortSignal.timeout(30000)
   });
   const result = await response.json();
   if (!response.ok) {
-    const message = response.status === 404 ? 'Restart the NeuroLab server to enable email verification.'
-      : typeof result.detail === 'string' ? result.detail : 'Please check the email and try again.';
+    const message = response.status === 404 ? 'Restart the NeuroLab server to enable account services.'
+      : typeof result.detail === 'string' ? result.detail : 'Please check the form and try again.';
     const err = new Error(message);
+    err.sessionExpired = response.status === 401;
     err.conflict = response.status === 409;
     err.expired = response.status === 410;
     throw err;
@@ -147,13 +151,17 @@ async function initAccounts() {
   const leave = $('#leaveDialog');
   const page = $('#projectsPage');
   const username = form.elements.username;
-  const {firstName, lastName, birthday, email: emailField, password} = form.elements;
-  const {guardian, code} = form.elements;
-  const resend = $('#resendCode');
-  let challenge, ticket, verifiedEmail, codeEmail, sent;
+  const { firstName, lastName, birthday, email: emailField, password } = form.elements;
+  const { guardian } = form.elements;
+  let checkedName, sent, linkEmail, confirmationToken;
+  if (location.search === '?confirm=1') {
+    confirmationToken = location.hash.slice(1);
+    // Keep the one-time token out of later navigation and history entries.
+    history.replaceState(null, '', location.pathname + '#/confirm');
+  }
   function clearSignup() {
-    challenge = ticket = verifiedEmail = codeEmail = null;
-    guardian.value = code.value = '';
+    checkedName = linkEmail = confirmationToken = null;
+    guardian.value = '';
     for (const field of [firstName, lastName, birthday, emailField, username, password]) field.value = '';
   }
   const parentKey = 'neurolab.parentRequired';
@@ -168,8 +176,12 @@ async function initAccounts() {
     } catch { /* Keep the restriction in memory when tab storage is blocked. */ }
   }
   let mode, connection, connecting, returnFocus;
-  const routes = {'#/login': 'login', '#/join': 'signup', '#/reset': 'reset',
-    '#/join/code':'verify', '#/join/details':'details', '#/join/parent':'parent', '#/join/sent':'sent'};
+  const settings = initProfileSettings(() => connection);
+  const routes = {
+    '#/login': 'login', '#/join': 'signup', '#/reset': 'reset',
+    '#/join/details': 'details', '#/join/parent': 'parent', '#/join/sent': 'sent',
+    '#/join/email': 'email', '#/join/link': 'link', '#/confirm': 'confirm'
+  };
   const initialLabRoute = location.hash.startsWith('#/project/') || location.hash === '#/projects';
   let pendingRoute;
 
@@ -189,7 +201,7 @@ async function initAccounts() {
     accountPage.hidden = true;
     document.title = 'NeuroLab';
     if (routes[location.hash]) visitPage(labRoute(), true);
-    returnFocus?.focus?.({preventScroll:true});
+    returnFocus?.focus?.({ preventScroll: true });
     returnFocus = null;
   }
 
@@ -207,10 +219,21 @@ async function initAccounts() {
       return;
     }
     if (account) return visitPage(labRoute(), true);
-    if ((action === 'verify' && (!challenge || emailField.value.trim() !== codeEmail)) ||
-        (['details','parent'].includes(action) && (!ticket || emailField.value.trim() !== verifiedEmail)) ||
-        (action === 'parent' && (ageOnDate(birthday.value) ?? 13) >= 13) ||
-        (action === 'sent' && !sent)) {
+    if (action === 'confirm' && !/^[A-Za-z0-9_-]{43}$/.test(confirmationToken || '')) {
+      visitPage('#/login', true);
+      display('login');
+      error.textContent = 'Open the confirmation link in your email to finish signing up.';
+      error.hidden = false;
+      return;
+    }
+    const age = ageOnDate(birthday.value);
+    if ((['details', 'parent', 'email', 'link'].includes(action) &&
+      (checkedName !== username.value || password.value.length < 12)) ||
+      (['parent', 'email', 'link'].includes(action) &&
+        (age === null || !firstName.value.trim() || !lastName.value.trim() ||
+          (age < 13) !== (action === 'parent'))) ||
+      (action === 'link' && (!linkEmail || linkEmail !== emailField.value.trim())) ||
+      (action === 'sent' && !sent)) {
       action = 'signup';
       visitPage('#/join', true);
     }
@@ -252,7 +275,7 @@ async function initAccounts() {
         const result = await user.getIdTokenResult(true);
         approved = result.claims.familyApproved === true;
         if (!approved) {
-          const status = await signupRequest('approved', {token: await user.getIdToken()});
+          const status = await signupRequest('approved', { token: await user.getIdToken() });
           approved = status.approved === true;
           if (approved) setParentRequest(null);
         }
@@ -267,10 +290,11 @@ async function initAccounts() {
     }
     leaveAccountPage();
     showAccount(user);
+    settings.refresh();
     if (state.projectId) saveProject();
     for (const project of projects.values()) {
       if (!project.sessionOnly) continue;
-      const saved = {...project};
+      const saved = { ...project };
       delete saved.sessionOnly;
       try {
         await writeProject('save', saved);
@@ -284,7 +308,6 @@ async function initAccounts() {
         if (!projects.has(project.id)) projects.set(project.id, project);
       }
       if (page.open) renderProjects();
-      updateResumeProject();
     } catch (err) {
       showToast('Could not load your projects. Refresh to try again.');
     }
@@ -304,7 +327,7 @@ async function initAccounts() {
   let restoring = false;
   async function startAuth() {
     connection = await connectAuth();
-    const {auth, sdk} = connection;
+    const { auth, sdk } = connection;
     restoring = true;
     sdk.onAuthStateChanged(auth, user => {
       if (restoring || switchingAccount || submit.disabled) return;
@@ -326,56 +349,65 @@ async function initAccounts() {
     mode = action;
     const signup = mode === 'signup', reset = mode === 'reset';
     const details = mode === 'details', parent = mode === 'parent';
-    const verifying = mode === 'verify', sent = mode === 'sent';
-    const credentials = signup || reset || mode === 'login';
-    $('#signupProgress').hidden = !signup && !details && !verifying;
-    $('#signupStep').textContent = details ? 'Step 2 of 2' : 'Step 1 of 2';
-    $('#signupBar').max = 2;
-    $('#signupBar').value = details ? 2 : 1;
+    const sent = mode === 'sent';
+    const login = mode === 'login', confirm = mode === 'confirm';
+    const email = mode === 'email', link = mode === 'link';
+    const showEmail = email || reset;
+    const showPassword = signup || login || confirm;
     error.hidden = true;
-    if (mode === 'login' || sent) password.value = '';
+    if (login || sent || confirm) password.value = '';
     const titles = {
-      verify: 'Check your email', sent: 'Request sent', details: 'About you', parent: 'Parent permission needed',
-      signup: 'Create account', reset: 'Send reset email', login: 'Log in'
+      sent: 'Request sent', details: 'About you', parent: 'Parent permission needed to continue',
+      signup: 'Create account', reset: 'Reset password', login: 'Log in',
+      email: 'Your email', link: 'Check your email', confirm: 'Confirm account'
     };
     $('#accountTitle').textContent = titles[mode];
-    submit.textContent = parent ? 'Send approval link' : sent ? 'Continue as guest'
-      : verifying ? 'Next' : details ? 'Create account' : signup ? 'Continue' : titles[mode];
+    const actions = {
+      reset: 'Send reset link',
+      signup: 'Next', details: 'Continue', email: 'Send confirmation link', link: 'Resend link',
+      parent: 'Send approval link', sent: 'Continue as guest',
+      confirm: 'Confirm and log in'
+    };
+    submit.textContent = actions[mode] || titles[mode];
     const notes = {
-      parent: 'Enter your parent or guardian’s email. We’ll send them a link to approve your account.',
-      sent: 'We’ll email you when your parent or guardian approves. Then log in with the email and password you already chose.',
-      verify: ticket ? 'Your email is verified. Choose Next to continue.' :
-        'Enter the six-digit code sent to ' + emailField.value.trim() + '. It expires in 10 minutes.'
+      reset: 'Enter your email, or your parent or guardian’s email if they manage your account.',
+      parent: 'We’ll email your parent or guardian a link to review and approve your account.',
+      link: 'We sent a link to ' + linkEmail + '. Open it within 24 hours to confirm your account and log in.',
+      confirm: 'Enter the password you chose when you signed up.',
+      sent: 'Once your parent or guardian approves, log in with the username and password you chose.'
     };
     $('#accountNote').hidden = !notes[mode];
     $('#accountNote').textContent = notes[mode] || '';
-    $('#codeStep').hidden = code.disabled = !verifying || !!ticket;
     guardian.disabled = !parent;
     $('#detailsStep').hidden = firstName.disabled = lastName.disabled = birthday.disabled = !details;
-    $('#usernameStep').hidden = username.disabled = !signup;
-    $('#emailHint').hidden = !signup;
-    if (signup) emailField.setAttribute('aria-describedby', 'emailHint');
+    $('#usernameStep').hidden = username.disabled = !signup && !login;
+    $('#usernameHint').hidden = !signup;
+    $('#emailLabel').hidden = emailField.disabled = !showEmail;
+    emailField.autocomplete = 'email';
+    $('#emailHint').hidden = !email;
+    if (email) emailField.setAttribute('aria-describedby', 'emailHint');
     else emailField.removeAttribute('aria-describedby');
-    $('#credentials').hidden = emailField.disabled = !credentials;
+    $('#credentials').hidden = !showEmail && !showPassword;
     $('#parentOptions').hidden = !parent;
-    toggle.hidden = parent || details || verifying;
+    toggle.hidden = parent || details;
     $('#forgotPassword').hidden = mode !== 'login';
     $('#passwordHint').hidden = !signup;
-    $('#passwordLabel').hidden = password.disabled = !credentials || reset;
-    password.autocomplete = signup || details || verifying || parent ? 'new-password' : 'current-password';
-    password.minLength = signup || details ? 12 : 1;
-    toggle.textContent = sent ? 'Log in' : signup || reset ? 'Back to log in' : 'Create account';
+    $('#passwordLabel').hidden = password.disabled = !showPassword;
+    password.autocomplete = signup ? 'new-password' : 'current-password';
+    password.minLength = signup ? 12 : 1;
+    toggle.textContent = login ? 'Create account' : 'Log in';
     showAccountPage(action);
     if (details) firstName.focus();
+    else if (signup || login) username.focus();
     else if (parent) guardian.focus();
-    else if (sent) submit.focus();
-    else if (verifying) (ticket ? submit : code).focus();
+    else if (confirm) password.focus();
+    else if (sent || link) submit.focus();
     else emailField.focus();
   }
 
   for (const button of $$('.logout-button')) {
     button.addEventListener('click', () => {
-      $('#logoutNote').textContent = 'Log out of ' + account.email + '?';
+      $('#logoutNote').textContent = account.displayName ? 'Log out of @' + account.displayName + '?' : 'Log out?';
       $('#logoutError').hidden = true;
       logoutDialog.showModal();
     });
@@ -403,7 +435,6 @@ async function initAccounts() {
       $('#confirmLogout').disabled = $('#cancelLogout').disabled = false;
     }
   });
-  $('#parentLogin').onclick = () => { clearSignup(); display('login'); };
   $('#savedState').onclick = () => account ? saveProject() : display('login');
   $('#leaveLogin').onclick = () => { leave.close(); display('login'); };
   $('#leaveSignup').onclick = () => { leave.close(); beginSignup(); };
@@ -411,28 +442,40 @@ async function initAccounts() {
     if (event.target !== leave) return;
     const rect = leave.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right ||
-        event.clientY < rect.top || event.clientY > rect.bottom) leave.close();
+      event.clientY < rect.top || event.clientY > rect.bottom) leave.close();
   });
   $('#forgotPassword').onclick = () => display('reset');
   toggle.onclick = () => {
     if (mode === 'login') beginSignup();
-    else if (mode === 'details' || mode === 'verify') display('signup');
     else {
-      const email = emailField.value;
+      const name = username.value;
       clearSignup();
-      emailField.value = email;
+      username.value = name;
       display('login');
     }
   };
-  $('#accountCancel').onclick = () => goBack(leaveAccountPage);
+  $('#accountCancel').onclick = () => {
+    if (!['signup', 'login'].includes(mode)) return goBack(leaveAccountPage);
+    const previous = history.state?.previous;
+    const other = mode === 'signup' ? '#/login' : '#/join';
+    if (previous === other) {
+      clearSignup();
+      history.replaceState({ fromLab: true }, '', other);
+      return display(routes[other]);
+    }
+    if (previous === '') return history.back();
+    visitPage('', true);
+    leaveAccountPage();
+    restoreLabPage('');
+  };
   accountPage.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !submit.disabled) $('#accountCancel').onclick();
   });
 
   function busy(value) {
-    submit.disabled = toggle.disabled = $('#accountCancel').disabled = resend.disabled =
-      $('#parentLogin').disabled = $('#forgotPassword').disabled = value;
-    for (const field of [emailField, username, password, code, guardian, firstName, lastName, birthday]) {
+    submit.disabled = toggle.disabled = $('#accountCancel').disabled =
+      $('#forgotPassword').disabled = value;
+    for (const field of [emailField, username, password, guardian, firstName, lastName, birthday]) {
       field.readOnly = value;
     }
     if (!value && pendingRoute !== undefined) {
@@ -441,81 +484,61 @@ async function initAccounts() {
     }
   }
 
-  async function sendCode() {
-    if (submit.disabled) return;
-    busy(true);
-    error.hidden = true;
-    const previousText = submit.textContent;
-    if (mode === 'signup') submit.textContent = 'Continuing…';
-    try {
-      const result = await signupRequest('send', {email: emailField.value.trim(), username: username.value});
-      challenge = result.challenge;
-      codeEmail = emailField.value.trim();
-      ticket = verifiedEmail = null;
-      code.value = '';
-      display('verify');
-    } catch (err) {
-      if (err.conflict) {
-        challenge = ticket = verifiedEmail = null;
-        code.value = '';
-        display('signup');
-      } else submit.textContent = previousText;
-      error.textContent = accountMessage(err);
-      error.hidden = false;
-    } finally {
-      busy(false);
-    }
-  }
-  resend.onclick = sendCode;
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (submit.disabled) return;
     if (mode === 'sent') return leaveAccountPage();
+    error.hidden = true;
+    const email = emailField.value.trim();
+    const age = ageOnDate(birthday.value);
     if (mode === 'signup') {
-      if (!/^[A-Za-z0-9_]{3,20}$/.test(username.value)) {
-        error.textContent = 'Choose 3 to 20 letters, numbers or underscores.';
+      if (!/^[A-Za-z0-9_]{3,20}$/.test(username.value) || password.value.length < 12) {
+        error.textContent = 'Choose a valid username and a password with at least 12 characters.';
         error.hidden = false;
         return;
       }
-      if (ticket && verifiedEmail === emailField.value.trim()) display('details');
-      else if (challenge && codeEmail === emailField.value.trim()) display('verify');
-      else await sendCode();
+      busy(true);
+      submit.textContent = 'Continuing…';
+      try {
+        await signupRequest('username', { username: username.value });
+        checkedName = username.value;
+        display('details');
+      } catch (err) {
+        submit.textContent = 'Next';
+        error.textContent = accountMessage(err);
+        error.hidden = false;
+      } finally {
+        busy(false);
+      }
       return;
     }
     if (mode === 'details') {
-      const age = ageOnDate(birthday.value);
-      if (age === null) {
-        error.textContent = 'Enter a valid date of birth.';
+      if (age === null || !firstName.value.trim() || !lastName.value.trim()) {
+        error.textContent = age === null ? 'Enter a valid date of birth.' : 'Enter your first and last name.';
         error.hidden = false;
         return;
       }
-      if (age < 13) {
-        setParentRequest('1');
-        display('parent');
-        return;
-      }
-      if (!firstName.value.trim() || !lastName.value.trim()) {
-        error.textContent = 'Enter your first and last name.';
-        error.hidden = false;
-        return;
-      }
+      if (age < 13) setParentRequest('1');
+      return display(age < 13 ? 'parent' : 'email');
     }
-    error.hidden = true;
+    const previousText = submit.textContent;
     busy(true);
     try {
-      if (mode === 'verify') {
-        if (ticket) return display('details');
-        const result = await signupRequest('check', {challenge, code: code.value});
-        ticket = result.ticket;
-        verifiedEmail = emailField.value.trim();
-        code.value = '';
-        display('details');
+      if (mode === 'reset') {
+        submit.textContent = 'Sending…';
+        await signupRequest('recover', { email });
+        display('login');
+        $('#accountNote').hidden = false;
+        $('#accountNote').textContent = 'If that email is linked to an account, check its inbox for a reset link.';
         return;
       }
+      const details = { firstName: firstName.value.trim(), lastName: lastName.value.trim(), birthday: birthday.value };
       if (mode === 'parent') {
+        if (age === null || age >= 13) return display('details');
         submit.textContent = 'Sending…';
-        await signupRequest('parent-request', {ticket, email: guardian.value.trim(),
-          username: username.value, password: password.value});
+        await signupRequest('parent-request', {
+          email: guardian.value.trim(), username: username.value, password: password.value, ...details
+        });
         sent = true;
         clearSignup();
         display('sent');
@@ -525,35 +548,39 @@ async function initAccounts() {
       if (account) return;
       if (!connection) await startAuth();
       if (account) return;
-      const {auth, sdk} = connection;
-      const email = form.elements.email.value.trim();
-      if (mode === 'reset') {
-        await sdk.sendPasswordResetEmail(auth, email);
-        display('login');
-        $('#accountNote').hidden = false;
-        $('#accountNote').textContent = 'If your account exists, check your email for a reset link.';
+      const { auth, sdk } = connection;
+      if (mode === 'email' || mode === 'link') {
+        if (age === null || age < 13) return display('details');
+        submit.textContent = 'Sending…';
+        await signupRequest('send-link', { email, username: username.value, password: password.value, ...details });
+        linkEmail = email;
+        display('link');
         return;
       }
-      if (mode === 'details') {
-        if (!ticket || verifiedEmail !== email) throw new Error('Verify your email again.');
-        await signupRequest('register', {ticket, email, username: username.value, password: password.value});
-        ticket = verifiedEmail = null;
+      if (mode === 'confirm') {
+        submit.textContent = 'Continuing…';
+        const result = await signupRequest('confirm', { token: confirmationToken, password: password.value });
+        confirmationToken = null;
+        setParentRequest(null);
+        const chosenPassword = password.value;
+        visitPage('#/login', true);
+        display('login');
+        const session = await sdk.signInWithEmailAndPassword(auth, result.email, chosenPassword);
+        await loadLibrary(session.user);
+        return;
       }
-      const login = () => sdk.signInWithEmailAndPassword(auth, email, password.value);
-      let result;
-      try { result = await login(); }
-      catch (err) {
-        if (mode !== 'login' || !['auth/invalid-credential', 'auth/user-not-found'].includes(err.code)) throw err;
-        const status = await signupRequest('first-login', {email, password: password.value});
-        if (!status.ready) throw err;
-        result = await login();
-      }
-      if (mode === 'details') setParentRequest(null);
-      await loadLibrary(result.user);
+      submit.textContent = 'Logging in…';
+      const login = await signupRequest('login', { username: username.value, password: password.value });
+      const session = await sdk.signInWithEmailAndPassword(auth, login.email, password.value);
+      await loadLibrary(session.user);
     } catch (err) {
-      if (mode === 'parent') submit.textContent = 'Send approval link';
-      if (err.expired) beginSignup();
-      else if (mode === 'details' || (mode === 'parent' && err.conflict)) display('signup');
+      submit.textContent = previousText;
+      if (err.conflict && /username/i.test(err.message) && ['email', 'link', 'parent'].includes(mode)) {
+        display('signup');
+      } else if (err.expired && mode === 'confirm') {
+        confirmationToken = null;
+        display('login');
+      }
       error.textContent = accountMessage(err);
       error.hidden = false;
     } finally {
@@ -647,8 +674,8 @@ async function initPermissionPage() {
     return finish('Link needed', 'Open the private link in your NeuroLab email to review the request.');
   }
   try {
-    const result = await signupRequest('review', {token});
-    status.textContent = 'Your child wants to join NeuroLab with ' + result.account + '.';
+    const result = await signupRequest('review', { token });
+    status.textContent = 'Your child wants to join NeuroLab as ' + result.account + '.';
     review.hidden = false;
   } catch (err) {
     return finish('Request unavailable', accountMessage(err));
@@ -658,8 +685,8 @@ async function initPermissionPage() {
     approve.disabled = decline.disabled = true;
     error.hidden = true;
     try {
-      const result = await signupRequest('decision', {token, decision});
-      if (result.approved) finish('Account approved', 'Your child can now log in with their original email and password. We emailed you both.');
+      const result = await signupRequest('decision', { token, decision });
+      if (result.approved) finish('Account approved', 'Your child can now log in with the username and password they chose.');
       else finish('Request declined', 'No account was created. Your child can still build as a guest.');
     } catch (err) {
       if (err.expired) return finish('Request unavailable', accountMessage(err));

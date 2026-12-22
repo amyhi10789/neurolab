@@ -175,8 +175,9 @@ function addLooseBlock(block) {
   const occupied = $$('#networkColumn > .stack').map((el, i) => ({
     x: state.stacks[i].x, y: state.stacks[i].y, w: el.offsetWidth, h: el.offsetHeight
   })).sort((a, b) => a.y - b.y);
+  const height = block.type === 'control' ? (state.task === 'image' ? 345 : 280) : 155;
   for (const box of occupied) {
-    if (box.x < x + width + 20 && box.x + box.w > x - 20 && box.y < y + (block.type === 'control' ? 280 : 155) && box.y + box.h > y - 48) {
+    if (box.x < x + width + 20 && box.x + box.w > x - 20 && box.y < y + height && box.y + box.h > y - 48) {
       y = box.y + box.h + 48;
     }
   }
@@ -464,7 +465,7 @@ function bindCanvasDrag() {
           } else if (drag.deleting) {
             placeDataset(null, null, source);
           } else if (drag.inside) {
-            showToast('Drop the dataset into the slot on “Train model with”.');
+            showToast('Drop the dataset into the slot on “Train model on”.');
           }
         } else if (drag.deleting) removeBlock(drag.moving[0].id, drag.moving.length);
         else if (drag.inside) dropStack({...drag, snap});

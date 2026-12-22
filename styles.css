@@ -254,15 +254,6 @@ svg {
   stroke-width: 2.6
 }
 
-#resumeProject {
-  margin: 20px auto 0;
-  font-size: 15px;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  background: var(--paper);
-  color: var(--violet)
-}
-
 /* Project library */
 .profile-button {
   display: grid;
@@ -279,7 +270,7 @@ svg {
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
-  width: 166px;
+  width: 202px;
   padding: 5px;
   background: white;
   border: 1px solid var(--line);
@@ -1239,6 +1230,10 @@ svg {
 .palette-block .control-fields {
   gap: 4px;
   grid-template-columns: .8fr 1fr 1.12fr
+}
+
+.control-fields:has([data-setting="batch_size"]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr))
 }
 
 .palette-block .setting-field {
@@ -2273,7 +2268,7 @@ body:has(#accountPage:not([hidden])) :is(.app-shell, #taskModal) {
   gap: 7px
 }
 
-#accountForm :is(#usernameStep, #passwordLabel) {
+#accountForm #passwordLabel {
   margin-top: 16px
 }
 
@@ -2470,13 +2465,6 @@ body:has(#accountPage:not([hidden])) :is(.app-shell, #taskModal) {
   color: var(--muted)
 }
 
-#chooserBack {
-  position: absolute;
-  left: 14px;
-  top: 14px;
-  z-index: 2
-}
-
 #editorBack {
   flex-shrink: 0;
   margin-right: -12px
@@ -2519,41 +2507,6 @@ body:has(#accountPage:not([hidden])) :is(.app-shell, #taskModal) {
   overflow-wrap: anywhere
 }
 
-#signupProgress {
-  display: flex;
-  align-items: center;
-  gap: 14px
-}
-
-#signupProgress small {
-  color: var(--violet);
-  font-weight: 850
-}
-
-#signupBar {
-  appearance: none;
-  flex: 1;
-  width: 0;
-  height: 6px;
-  border: 0;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--mist)
-}
-
-#signupBar::-webkit-progress-bar {
-  background: var(--mist)
-}
-
-#signupBar::-webkit-progress-value {
-  background: var(--violet);
-  border-radius: 6px
-}
-
-#signupBar::-moz-progress-bar {
-  background: var(--violet)
-}
-
 #accountNote {
   overflow-wrap: anywhere
 }
@@ -2592,22 +2545,115 @@ body:has(#accountPage:not([hidden])) :is(.app-shell, #taskModal) {
   min-width: 0
 }
 
-#parentOptions,
-#codeStep {
+#parentOptions {
   display: grid;
   gap: 14px
 }
 
-#codeStep input {
-  letter-spacing: .3em;
-  font-size: 20px;
-  text-align: center
+/* Account settings, email actions and the reminder shown until verification. */
+#emailBanner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 52px;
+  padding: 8px 16px;
+  background: var(--mist);
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 800;
+  position: relative;
+  z-index: 51;
 }
-
-#resendCode,
-#parentLogin {
+#bannerAction {
+  flex: none;
+  border-radius: 16px;
+  background: var(--violet);
+  color: white;
+  font-weight: 900;
+  padding: 7px 14px;
+}
+body:has(#emailBanner:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+}
+body:has(#emailBanner:not([hidden])) .app-shell { flex: 1; min-height: 0 }
+body:has(#emailBanner:not([hidden])) #taskModal.active {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+body:has(#emailBanner:not([hidden])) .app-shell[inert] { display: none }
+#settingsDialog {
+  width: min(430px, 94vw);
+  max-height: 92dvh;
+  padding: clamp(18px, 4vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  color: var(--ink);
+  box-shadow: 0 16px 56px #37264124;
+}
+#settingsDialog::backdrop { background: #382d4866 }
+.profile-form, .profile-form fieldset {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.profile-form header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.profile-form :is(h1,h2,p) { margin: 0 }
+.profile-form :empty:is(p,small) { display: none }
+#settingsClose {
+  background: var(--mist);
   color: var(--violet);
-  font-weight: 850
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  font-size: 23px;
+  line-height: 1;
+}
+.profile-form label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.profile-form .name-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.profile-form input {
+  min-width: 0;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid #dcd5e9;
+  padding: 11px 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+}
+#settingsAge { float: right; color: var(--violet) }
+.profile-form small, .profile-form p { color: var(--muted); line-height: 1.5; font-weight: 650 }
+.profile-form small { margin-top: -8px }
+#settingsUser, #actionHome { color: var(--violet); font-weight: 850 }
+#settingsUser { margin-top: -10px }
+#settingsStatus.has-error, #actionError { color: #a53050 }
+#actionPage { display: flex; height: 100%; overflow: auto; padding: 28px; background: var(--paper) }
+#actionForm { width: min(100%, 390px); margin: auto; gap: 20px }
+#actionForm .brand, #actionForm h1, #actionHome { justify-self: center; text-align: center }
+#actionForm .brand img { width: 48px }
+@media (max-width: 540px) {
+  #emailBanner { font-size: 12px; gap: 8px; padding: 9px 12px }
+  #bannerAction { padding: 8px 10px }
 }
 
 #permissionPage {

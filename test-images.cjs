@@ -27,6 +27,38 @@ function builder() {
   return run;
 }
 
+test('Flatten is a separate image-only category containing both reshape blocks', () => {
+  const run = builder();
+  assert.equal(run("categories().includes('flatten')"), true);
+  assert.equal(run("Object.keys(blockCatalog).filter(k => blockCatalog[k].category === 'flatten').join(',')"),
+    'flatten,unflatten');
+  for (const task of ['classification', 'regression']) {
+    run(`state.task = "${task}"`);
+    assert.equal(run("categories().includes('flatten')"), false);
+    assert.equal(run("availableBlock(blockCatalog.unflatten)"), false);
+  }
+});
+
+test('Image controls carry batch size from the palette to the training request', () => {
+  const run = builder();
+  run('function outlineSVG() { return ""; }');
+  assert.equal(run('modelJSON().training.batch_size'), 32); // existing projects
+  assert.match(run('controlHTML(control, "menu")'), /data-setting="batch_size"[^>]+value="32"/);
+  run("state.defaults.batch_size = 16; stack.blocks[1] = createBlock('control')");
+  for (const html of [run('controlHTML(state.defaults)'), run('controlHTML(stack.blocks[1], "menu")')]) {
+    assert.match(html, /Train model on/);
+    assert.match(html, /data-setting="batch_size"[^>]+value="16"/);
+    assert.match(html, /aria-label="Explain batch size"/);
+  }
+  assert.equal(run('modelJSON().training.batch_size'), 16);
+  for (const task of ['classification', 'regression']) {
+    run(`state.task = "${task}"`);
+    assert.doesNotMatch(run('controlHTML(state.defaults)'), /Batch size/);
+    assert.doesNotMatch(run('controlHTML(stack.blocks[1], "menu")'), /Batch size/);
+    assert.equal(run('"batch_size" in modelJSON().training'), false);
+  }
+});
+
 test('Cats vs Dogs with the dataset selected before adding layers', () => {
   const run = builder();
   run("placeDataset('catsdogs', control); add('flatten', 'linear')");

@@ -25,15 +25,25 @@ Choose a task to create a new project. Use the person icon in the upper right of
 
 ## Accounts and guest projects
 
-**Join NeuroLab** starts with email, username and password. Continue checks Firebase Authentication and the private Firestore registry before sending a six-digit code. Usernames are unique across NeuroLab signups regardless of capitalization. Verification leads to the user's name and birthday, which stay in the form. Users aged 13 and older can then create an account. Existing users sign in with their email.
+**Join NeuroLab** asks for a username and password, then first name, last name and birthday. The browser uses the birthday to choose the next screen. The server checks the birthday too. It holds names and birthday in memory during signup and stores them in a private profile at confirmation or approval. The first page checks the private Firestore registry and pending requests for the username. A Firestore transaction reserves it at confirmation or approval. Capitalization does not change ownership.
 
-For children under 13, ask a parent or guardian for permission. The parent receives a private approval link. After approval the child receives an ordinary login link and uses their original email and password. The backend verifies the original password on first login, creates the Firebase user, then drops the temporary verifier. See [the development limitations](PARENTAL-CONSENT.md).
+At age 13 or older, enter an email to receive a one-time confirmation link. The server keeps a temporary password verifier. Open the latest link and enter the original password to create the account and sign in. Opening the link alone does not register anyone. Existing users log in with their username and password. The server retrieves the Firebase identifier privately and checks credentials with [Firebase password sign-in](https://firebase.google.com/docs/reference/rest/auth#section-sign-in-email-password) before the browser establishes the Firebase session.
 
-During local testing, open the parent link on the computer running the server. It expires after 24 hours or when the server stops. For a hosted test, configure `NEUROLAB_PUBLIC_URL` with the trusted HTTPS origin serving the app and signup API. This setting alone does not publish the server.
+For children under 13, enter only a guardian email. The guardian reviews the username and approves or declines the request. Approval activates login with the original username and password. The guardian receives password reset links. See [the development limitations](PARENTAL-CONSENT.md).
+
+Guest projects only exist in the open workspace. Signing in from the workspace saves the current project. Returning home discards a guest project.
+
+From **Log in → Forgot password?**, enter your email or the approved guardian address. One message contains a separate link for each matching username. Choose the correct account and enter a new password twice. Recovery also works between approval and a child's first login.
+
+Open **Profile → Account settings** to edit names, birthday and eligible personal email. Enter the current password to save. A guardian must confirm birthday changes on managed accounts. Older accounts may need to supply missing details first. Older child accounts must link a guardian before email recovery works.
+
+At 13, a banner stays visible until the student verifies a personal email. The guardian continues receiving resets until the switch. Email changes require confirmation in the new inbox. Recovery and settings links expire after 30 minutes or when the server stops. Open them on the computer running NeuroLab during local testing.
+
+During local testing, open confirmation and parent links on the computer running the server. Both expire after 24 hours or when the server stops. For a hosted test, configure `NEUROLAB_PUBLIC_URL` with the trusted HTTPS origin serving the app and signup API. This setting alone does not publish the server.
 
 ### Local account setup
 
-Install the dependencies in `requirements.txt`. The project ID in `signup_registry.py` must match `firebase-config.js`. Keep credentials outside the repository. Use a dedicated server identity with Firebase Authentication user creation and lookup and Firestore document get, create, update and transaction permissions. Firestore IAM applies to the entire database. Client rules must keep `usernames` and `approvedSignups` private. The account service uses [Google Cloud CLI impersonation](https://docs.cloud.google.com/docs/authentication/use-service-account-impersonation) for local development.
+Install the dependencies in `requirements.txt`. The project ID in `signup_registry.py` must match `firebase-config.js`. Keep credentials outside the repository. Use a dedicated server identity with Firebase Authentication user creation, lookup and update (`firebaseauth.users.update`) and Firestore document get, create, update and transaction permissions. Firestore IAM applies to the entire database. Client rules must keep `usernames`, `approvedSignups`, `accountProfiles` and `guardianAccounts` private. The account service uses [Google Cloud CLI impersonation](https://docs.cloud.google.com/docs/authentication/use-service-account-impersonation) for local development.
 
 On this Windows setup the server checks `%LOCALAPPDATA%\NeuroLab\signup\application_default_credentials.json` unless `GOOGLE_APPLICATION_CREDENTIALS` is set. To renew the local credential in a dedicated PowerShell session with Google Cloud CLI installed:
 
@@ -44,14 +54,14 @@ gcloud auth application-default login --impersonate-service-account=neurolab-acc
 
 Run `python signup_registry.py` to reserve valid existing display names by UID before enabling new registrations. The import skips unnamed accounts and stops on conflicting names. New usernames are claimed using Firestore transactions, including at approval for child accounts. Raw passwords must never be logged. Use HTTPS outside loopback.
 
-The first-page warning reveals whether an email has an account. The local server limits attempts per IP and across the process. Review this privacy tradeoff and add shared abuse protection before public deployment.
+Availability checks reveal whether a username is taken or an email has an account. The local server limits attempts per IP and across the process. Review this privacy tradeoff and add shared abuse protection before public deployment.
 
 ### Local email setup
 
 1. Create a dedicated Gmail mailbox for NeuroLab. It will be visible to recipients. Monitor it for questions, withdrawals and deletion requests. Never use a personal or private review address as the sender.
 2. Enable [2-Step Verification](https://myaccount.google.com/security) for that account, then generate a [Google app password](https://myaccount.google.com/apppasswords). See [Google's instructions](https://support.google.com/accounts/answer/185833) if this is missing.
 3. On Windows open **Start NeuroLab with email.cmd** in the repository. Wait for **Server ready**, enter the dedicated Gmail address and app password, then choose **Check sender and start**. The launcher checks SMTP login and keeps the password in the current server process only. It does not send test mail. Once **Gmail connected** appears, use the address in the setup window. Minimize that window to keep NeuroLab running. Closing it stops the server. The port is normally 8000, or 8001 if 8000 was busy. Different ports have separate browser login sessions.
-4. Test with adult-controlled inboxes only. Without a configured sender, new registration stops at email delivery. Login, password reset and guest building can still be used.
+4. Test with adult-controlled inboxes only. Registration, recovery and email confirmations require a configured sender. Login and guest building still work without one.
 
 **Development only.** The server uses single-process in-memory verification. The UI flow does not enforce signup policy on direct Firebase requests. Do not launch for children before reviewing [consent and access requirements](PARENTAL-CONSENT.md).
 
@@ -64,13 +74,13 @@ Signed-in projects live in Cloud Firestore. Open the profile menu to access **My
 1. Open the [Firebase console](https://console.firebase.google.com/). Create a project and choose a name. Analytics is optional. Record the unique project ID.
 2. On Project overview choose **Add app → Web** (the </> icon). Give the web app a nickname and click **Register app**. Skip Firebase Hosting for now. You can find the config later in **Project settings → General → Your apps → SDK setup and configuration → Config**.
 3. Copy just the public `apiKey` and `projectId` strings from the web app configuration into [firebase-config.js](firebase-config.js). The frontend loads the [Firebase Auth web SDK](https://firebase.google.com/docs/auth/web/auth-state-persistence) from Google and uses it for sign-in and the [Firestore REST API](https://firebase.google.com/docs/firestore/use-rest-api).
-4. In **Build → Authentication**, click **Get started**. Under **Sign-in method** choose **Email/Password**, enable the password option, and save. Leave email-link sign-in off. The form asks for at least 12 characters at sign-up. You can enforce the same minimum in Authentication settings. Review the password reset email under **Templates**.
+4. In **Build → Authentication**, click **Get started**. Under **Sign-in method** choose **Email/Password**, enable the password option, and save. Leave email-link sign-in off. The form asks for at least 12 characters at sign-up. You can enforce the same minimum in Authentication settings. NeuroLab sends its own reset messages through the configured sender.
 5. In **Build → Firestore Database** click **Create database**. Choose Standard edition, the default database ID `(default)`, a suitable region and production mode. Do not use test mode.
 6. In **Firestore Database → Rules**, replace the initial rules for this new database with [firestore.rules](firestore.rules) and click **Publish**. This allows access to a user's own `users/{uid}/projects/{projectId}` documents only. The local file has no effect until published. For an existing database, merge rules carefully and check for broader grants.
 7. Launch NeuroLab using the local command above. Reload after editing the configuration. Start a new guest project, add a block, choose **New project**, then click outside the save prompt. Confirm the editor stays open with the block in place. Use **Log in → Create account** with a test email you control. Confirm the project saves and appears in My projects. Check Authentication → Users and Firestore → Data.
 8. Log out and confirm the project disappears. Sign in again and open it. Check **Forgot password?** and a second test account. Use the Firestore Rules Playground to confirm a signed-out request and a different UID cannot read or write the first account’s document.
 
-Run `node --test test-accounts.cjs` for simulated guest and cloud flows. These tests require no credentials and do not verify deployed rules.
+Run `node --test test-accounts.cjs test-profiles.cjs` and `python -m unittest test_signup test_profiles` for simulated guest and cloud flows. These tests require no credentials and do not verify deployed rules.
 
 ### Before publishing
 

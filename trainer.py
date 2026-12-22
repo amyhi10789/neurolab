@@ -10,11 +10,12 @@ OPTIMIZERS = {
     'Adam': torch.optim.Adam, 'AdamW': torch.optim.AdamW,
     'SGD': torch.optim.SGD, 'RMSprop': torch.optim.RMSprop,
 }
-BATCH_SIZE = 32
+DEFAULT_BATCH_SIZE = 32
+MAX_BATCH_SIZE = 256
 MAX_EPOCHS = 500
 
 
-def validate_training(cfg):
+def validate_training(cfg, task):
     epochs = int(cfg.get('epochs', 20))
     lr = float(cfg.get('learning_rate', 0.001))
     name = cfg.get('optimizer', 'Adam')
@@ -24,7 +25,10 @@ def validate_training(cfg):
         raise ValueError('Step size must be greater than 0 and at most 1.')
     if name not in OPTIMIZERS:
         raise ValueError(f'Unknown optimizer "{name}".')
-    return epochs, lr, name
+    batch_size = cfg.get('batch_size', DEFAULT_BATCH_SIZE) if task == 'image' else DEFAULT_BATCH_SIZE
+    if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
+        raise ValueError(f'Batch size must be a whole number between 1 and {MAX_BATCH_SIZE}.')
+    return epochs, lr, name, batch_size
 
 
 def r2_score(pred, target):
@@ -46,7 +50,7 @@ def evaluate(model, x, y, classification, loss_fn):
 def train(spec, seed=0):
     """spec is the JSON from modelJSON() in app.js. Yields progress dicts, then a final one."""
     torch.manual_seed(seed)
-    epochs, lr, opt_name = validate_training(spec.get('training', {}))
+    epochs, lr, opt_name, batch_size = validate_training(spec.get('training', {}), spec['task'])
     classification = spec['task'] in ('classification', 'image')
 
     xt, yt, xv, yv, info, feature_names, outputs = datasets.load(spec['dataset'])
@@ -56,7 +60,7 @@ def train(spec, seed=0):
     loss_fn = nn.CrossEntropyLoss() if classification else nn.MSELoss()
     optimizer = OPTIMIZERS[opt_name](model.parameters(), lr=lr)
     loader = torch.utils.data.DataLoader(
-        torch.utils.data.TensorDataset(xt, yt), batch_size=BATCH_SIZE, shuffle=True)
+        torch.utils.data.TensorDataset(xt, yt), batch_size=batch_size, shuffle=True)
 
     started = time.perf_counter()
     for epoch in range(1, epochs + 1):

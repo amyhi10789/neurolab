@@ -1,4 +1,6 @@
 // Control fields live on the block. The palette sets defaults for new copies.
+const DEFAULT_BATCH_SIZE = 32;
+
 function trainingSettings() {
   return state.stacks.flatMap(s => s.blocks).find(b => b.type === 'control') || state.defaults;
 }
@@ -37,6 +39,7 @@ const optimizerHelp = {
 
 function controlHTML(settings, menu = '') {
   const palette = !menu;
+  const title = blockCatalog.control.name;
   const dataset = findDataset(settings.dataset);
   const optimizers = Object.keys(optimizerHelp).map(name =>
     `<option ${name === settings.optimizer ? 'selected' : ''}>${name}</option>`).join('');
@@ -44,7 +47,7 @@ function controlHTML(settings, menu = '') {
     ${palette ? 'data-block-type="control"' : `tabindex="0" data-block-id="${escapeHTML(settings.id)}"`}>
     ${outlineSVG('control')}
     <div class="control-title">
-      ${palette ? '<button type="button" class="add-block" data-add-block="control" aria-label="Add Train model with">Train model with</button>' : '<strong>Train model with</strong>'}
+      ${palette ? `<button type="button" class="add-block" data-add-block="control" aria-label="Add ${title}">${title}</button>` : `<strong>${title}</strong>`}
       <button type="button" class="help" ${palette ? 'data-palette-help' : 'data-block-help'}="control" aria-label="Explain training controls">?</button>
     </div>
     <div class="dataset-slot" ${palette ? '' : `data-control-id="${escapeHTML(settings.id)}"`}>
@@ -64,6 +67,11 @@ function controlHTML(settings, menu = '') {
         <span>Optimizer <button type="button" class="help setting-help" data-explain="optimizer" aria-label="Explain optimizers">?</button></span>
         <select aria-label="Optimizer" data-setting="optimizer">${optimizers}</select>
       </div>
+      ${state.task === 'image' ? `
+      <div class="setting-field">
+        <span>Batch size <button type="button" class="help setting-help" data-explain="batch" aria-label="Explain batch size">?</button></span>
+        <input aria-label="Batch size" data-setting="batch_size" type="number" min="1" max="256" step="1" required value="${escapeHTML(settings.batch_size ?? DEFAULT_BATCH_SIZE)}">
+      </div>` : ''}
     </div>
     ${menu}
   </div>`;
@@ -81,6 +89,9 @@ function bindTraining() {
     if (button.dataset.explain === 'step') {
       return showHelp(button, 'Step size', 'Step size controls how much the model changes after each group of examples.<p>Bigger steps can help it learn faster, but it might jump past a good answer. Smaller steps are more careful and may need more rounds.</p><p>Start at 0.001. If the loss jumps around, try 0.0005.</p>');
     }
+    if (button.dataset.explain === 'batch') {
+      return showHelp(button, 'Batch size', 'Batch size is how many images the model studies together before it adjusts what it has learned.<p>With 64 images and a batch size of 16, the model makes 4 updates per round. At 32, it makes 2.</p><p>Smaller batches give more frequent updates. Larger batches use more memory. Try a whole number from 1 to 256.</p>');
+    }
     const selected = button.closest('.setting-field').querySelector('select').value;
     const entries = Object.entries(optimizerHelp).map(([name, description]) =>
       `<p><b>${name}${name === selected ? ' (selected)' : ''}</b> — ${description}</p>`).join('');
@@ -96,7 +107,7 @@ function bindTraining() {
     const key = field.dataset.setting;
     if (!field.checkValidity()) {
       field.reportValidity();
-      field.value = settings[key];
+      field.value = settings[key] ?? field.defaultValue;
       return;
     }
     if (!palette) pushHistory();
@@ -135,7 +146,7 @@ function trainingIssue() {
   if (state.stacks[0].blocks[0].type !== 'train') return 'Move “when Train clicked” to the top of your stack.';
   const controls = state.stacks[0].blocks.filter(block => block.type === 'control');
   if (controls.length !== 1 || controls[0] !== state.stacks[0].blocks[1]) {
-    return 'Snap one orange “Train model with” block directly under the Train event.';
+    return 'Snap one orange “Train model on” block directly under the Train event.';
   }
   if (!findDataset(controls[0].dataset)) return 'Drag a block from Datasets into the blank slot on the orange block.';
   if (!modelLayers().length) return 'Snap a layer into the orange opening.';

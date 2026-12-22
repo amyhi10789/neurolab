@@ -15,7 +15,7 @@ test('controls wired before account startup exist in the real page', () => {
   }
 });
 
-async function fixture({hash='', configured=true, restored=false, approved=false, storage=new Map()}={}) {
+async function fixture({hash='', search='', configured=true, restored=false, approved=false, storage=new Map()}={}) {
   const events = {}, nodes = {}, requests = [];
   const $ = id => nodes[id] ??= {
     value: '', classList: {add(){}, remove(){}}, focus(){}, reset(){},
@@ -23,7 +23,7 @@ async function fixture({hash='', configured=true, restored=false, approved=false
     showModal(){ this.open = true; }, close(){ this.open = false; },
     addEventListener(type, fn){ events[id + type] = fn; }
   };
-  $('#accountForm').elements = {code:$('code'), guardian:$('guardian'), firstName: $('firstName'), lastName: $('lastName'), birthday: $('birthday'), username: $('username'), email: $('email'), password: $('password')};
+  $('#accountForm').elements = {guardian:$('guardian'), firstName: $('firstName'), lastName: $('lastName'), birthday: $('birthday'), username: $('username'), email: $('email'), password: $('password')};
   const user = {getIdTokenResult:async()=>({claims:{familyApproved:approved}}),uid:'uid1',email:'test@example.org',getIdToken:async()=>user.token,token:'token'};
   const auth = {currentUser:restored ? user : null};
   const sdk = {
@@ -39,7 +39,7 @@ async function fixture({hash='', configured=true, restored=false, approved=false
     async sendPasswordResetEmail(){events.reset=true;}
   };
   $('#accountPage').hidden = true;
-  const location = {hash,pathname:'/',search:'',reload(){events.logout=true;}};
+  const location = {hash,pathname:'/',search,reload(){events.logout=true;}};
   const entries=[{hash,state:null}];
   let cursor=0;
   function travel(amount) {
@@ -48,7 +48,7 @@ async function fixture({hash='', configured=true, restored=false, approved=false
     cursor+=amount;history.state=item.state;location.hash=item.hash;events.popstate();
   }
   const history = {
-    replaceState(state,_,path){this.state=state;location.hash=path.startsWith('#') ? path : '';entries[cursor]={hash:location.hash,state};},
+    replaceState(state,_,path){this.state=state;location.hash=path.includes('#') ? path.slice(path.indexOf('#')) : '';entries[cursor]={hash:location.hash,state};},
     pushState(state,_,path){entries.splice(++cursor);this.replaceState(state,_,path);},
     back(){travel(-1);},forward(){travel(1);}
   };
@@ -58,23 +58,37 @@ async function fixture({hash='', configured=true, restored=false, approved=false
   }
   const context = vm.createContext({
     fakeAuth:async()=>({sdk,auth}), API:'http://localhost',
+    initProfileSettings:()=>({refresh(){}}),
     fakeSignup:async(action,data)=>{
       (events.mail??=[]).push({action,data});
-      if(action==='send')return {challenge:'one'};
-      if(action==='check'){
-        if(data.code!=='123456') throw new Error('Incorrect code');
-        return {ticket:'checked'};
+      if(action==='recover'){events.reset=data.email;return {requested:true};}
+      if(action==='username') {
+        if(events.taken) throw new Error('This username is already taken. Try another one.');
+        return {available:true};
       }
-      if (action==='first-login') return {ready:events.provisioned=data.password==='sample password'};
+      if(action==='send-link')return {sent:true};
+      if(action==='confirm'){
+        assert.equal(data.token,'a'.repeat(43));
+        if(data.password!=='sample password')throw new Error('Incorrect password');
+        events.signup=true;
+        user.displayName='MoonCat';
+        return {email:user.email};
+      }
+      if(action==='login'){
+        if(events.firstLogin){
+          if(data.password!=='sample password')throw new Error('Invalid credentials');
+          events.provisioned=true;
+        }
+        return {email:user.email};
+      }
       if (action==='approved') return {approved:!!events.provisioned};
-      assert.equal(data.ticket,'checked');
-      if(action==='register'){events.signup=true; user.displayName=data.username;}
+      assert.equal(action,'parent-request');
       return {sent:true};
     },
     $, $$: selector => [$(selector==='.account-button'?'accountButton':selector)], state: {projectId:restored ? null : 'draft1', task:'classification', stacks:[{blocks:[{type:'linear'}]}]},
     window: {sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}, addEventListener(type, handler){ events[type] = handler; }},
     tasks:{classification:{}}, modelJSON:()=>({task:'classification'}), canvasView:()=>({}),
-    resetResults(){},renderWorkspace(){},toggleLab(){},updateResumeProject(){},showToast(){},
+    resetResults(){},renderWorkspace(){},toggleLab(){},showToast(){},
     location, history, document:{title:'NeuroLab'}, structuredClone, clearTimeout, AbortSignal, URLSearchParams,
     fetch:async(url, opts)=>{
       requests.push({url,opts});
@@ -85,7 +99,7 @@ async function fixture({hash='', configured=true, restored=false, approved=false
   const run = code => vm.runInContext(code, context);
   const app = read('app.js');
   run('const firebaseConfig = {};\n'+['projects.js','accounts.js'].map(read).join('\n') +
-    '\n' + app.slice(app.indexOf('function showChooser('),app.indexOf('function updateResumeProject()')) +
+    '\n' + app.slice(app.indexOf('function showChooser('),app.indexOf('function selectTask(')) +
     '\n');
   run('const realSignupRequest=signupRequest; signupRequest=fakeSignup');
   if(configured) run('connectAuth=fakeAuth');
@@ -127,18 +141,18 @@ test('guest draft, in-app leave choices, browser warning and missing config', as
   assert.ok(warned);
   $('#leaveSignup').onclick();
   $('username').value='MoonCat';
+  $('password').value='sample password';
   await submit();
-  assert.equal($('#accountTitle').textContent,'Check your email');
-  assert.equal($('#detailsStep').hidden,true);
-  $('code').value='123456';
-  await submit();
+  assert.equal($('#accountTitle').textContent,'About you');
   $('firstName').value='Sample';
   $('lastName').value='Person';
   $('birthday').value='2000-01-01';
   await submit();
+  $('email').value='student@example.org';
+  await submit();
   assert.match($('#accountError').textContent,/not connected/);
   assert.equal(requests.length,0);
-  assert.equal(run('projects.size'),1);
+  assert.equal(run('projects.size'),0);
   $('#accountCancel').onclick();
   const dialog=$('#leaveDialog');
   dialog.showModal();
@@ -147,27 +161,19 @@ test('guest draft, in-app leave choices, browser warning and missing config', as
   assert.equal(dialog.open,true);
   events['#leaveDialogclick']({target:dialog,clientX:2,clientY:5});
   assert.equal(dialog.open,false);
-  assert.equal(run('projects.size'),1);
+  assert.equal(run('projects.size'),0);
   assert.equal(run('unsavedWork()'),true);
 });
 
-test('sign-up saves the current draft, refreshes tokens, saves a rename, and signs out',async()=>{
+test('signing in after confirmation saves the current draft, refreshes tokens, saves a rename, and signs out',async()=>{
   const {run,$,requests,events,submit}=await fixture();
   run("saveProject(); showChooser();");
-  $('#leaveSignup').onclick();
+  $('#leaveLogin').onclick();
   $('username').value='MoonCat';
-  await submit();
-  assert.equal($('#accountTitle').textContent,'Check your email');
-  assert.equal($('#detailsStep').hidden,true);
-  $('code').value='123456';
-  await submit();
-  $('firstName').value='Sample';
-  $('lastName').value='Person';
-  $('birthday').value='2000-01-01';
+  $('password').value='sample password';
   await submit();
   await run('writes');
-  assert.ok(events.signup);
-  assert.equal($('.profile-name').textContent,'@MoonCat');
+  assert.ok(events.login);
   const {url,opts}=requests.find(r=>r.opts.method==='PATCH');
   assert.match(url,/users\/uid1\/projects\/draft1$/);
   assert.equal(opts.headers.Authorization,'Bearer token');
@@ -188,8 +194,9 @@ test('returning user loads a private library, deletes a project, and requests a 
   events.accountButtonclick();
   assert.equal($('#accountNote').hidden,true);
   $('#forgotPassword').onclick();
+  $('email').value='parent@example.org';
   await submit();
-  assert.ok(events.reset);
+  assert.equal(events.reset,'parent@example.org');
   assert.equal($('#accountNote').hidden,false);
   run(`const originalFetch=fetch;
     fetch=async (...args)=>{
@@ -207,7 +214,6 @@ test('returning user loads a private library, deletes a project, and requests a 
   assert.equal(run('projects.size'),0);
 });
 
-
 test('restored sessions show the profile and log out across tabs', async()=>{
   const {run,$,events,requests}=await fixture({restored:true});
   assert.equal(run('account.uid'),'uid1');
@@ -220,12 +226,13 @@ test('restored sessions show the profile and log out across tabs', async()=>{
   assert.ok(events.logout);
 });
 
-test('the verification note only appears below Email on signup', async()=>{
+test('login, reset and credentials pages have no signup email hint or progress bar', async()=>{
   const {navigate,$}=await fixture({hash:'#/login'});
   assert.equal($('#emailHint').hidden,true);
   navigate('#/join');
-  assert.equal($('#emailHint').hidden,false);
-  assert.equal($('email')['aria-describedby'],'emailHint');
+  assert.equal($('#emailHint').hidden,true);
+  assert.equal($('email').disabled,true);
+  assert.doesNotMatch(read('index.html'),/signupProgress|signupBar|signupStep/);
   for(const path of ['#/login','#/reset']){
     navigate(path);
     assert.equal($('#emailHint').hidden,true);
@@ -246,11 +253,8 @@ test('Join NeuroLab opens signup directly', async()=>{
   assert.ok(!events.signup);
   $('username').value='MoonCat';
   await submit();
-  assert.equal($('#accountTitle').textContent,'Check your email');
-  assert.equal($('#detailsStep').hidden,true);
-  $('code').value='123456';
-  await submit();
-  assert.equal($('#signupBar').value,2);
+  assert.equal($('#accountTitle').textContent,'About you');
+  assert.deepEqual(events.mail.map(x=>x.action),['username']);
   assert.equal($('#detailsStep').hidden,false);
   assert.equal($('#credentials').hidden,true);
   assert.ok(!events.signup);
@@ -260,37 +264,85 @@ test('Join NeuroLab opens signup directly', async()=>{
     assert.equal($('#accountError').hidden,false);
     assert.ok(!events.signup);
   }
-  $('#accountSwitch').onclick();
+  $('#accountCancel').onclick();
   assert.equal($('username').value,'MoonCat');
   assert.equal($('password').value,'sample password');
   await submit();
   assert.equal($('#accountTitle').textContent,'About you');
 });
 
-test('registered email stays on page one and carries over to login', async()=>{
-  const {run,events,$,submit}=await fixture();
-  run(`signupRequest=realSignupRequest;
-    fetch=async()=>({ok:false,status:409,json:async()=>({detail:'This email is already registered. Try logging in.'})});`);
-  events['.join-buttonclick']();
-  $('email').value='existing@example.org';
+test('at 13 signup sends the profile with the link request and waits for confirmation',async()=>{
+  const {events,$,submit,run}=await fixture({hash:'#/join'});
   $('username').value='MoonCat';
   $('password').value='sample password';
+  await submit();
+  $('firstName').value='Sample';
+  $('lastName').value='Person';
+  const today=new Date();
+  $('birthday').value=(today.getFullYear()-13)+'-01-01';
+  await submit();
+  assert.equal(run('location.hash'),'#/join/email');
+  assert.equal($('#emailHint').hidden,false);
+  assert.equal($('#parentOptions').hidden,true);
+  assert.deepEqual(events.mail.map(x=>x.action),['username']);
+  $('email').value='person@example.org';
+  await submit();
+  assert.equal(run('location.hash'),'#/join/link');
+  assert.match($('#accountNote').textContent,/person@example.org/);
+  assert.deepEqual(Object.keys(events.mail[1].data).sort(),['birthday','email','firstName','lastName','password','username']);
+  assert.equal(events.mail[1].data.birthday,$('birthday').value);
+  run('history.back();history.forward()');
+  assert.deepEqual(events.mail.map(m=>m.action),['username','send-link']);
+  await submit();
+  assert.deepEqual(events.mail.map(m=>m.action),['username','send-link','send-link']);
+  assert.ok(!events.login && !events.signup);
+});
+
+test('confirmation removes the private link, waits for the original password and signs in',async()=>{
+  const {run,events,$,submit}=await fixture({search:'?confirm=1',hash:'#'+'a'.repeat(43)});
+  assert.equal(run('location.hash'),'#/confirm');
+  assert.equal($('#accountTitle').textContent,'Confirm account');
+  assert.equal(events.mail,undefined);
+  $('password').value='wrong password';
+  await submit();
+  assert.equal($('#accountError').hidden,false);
+  assert.ok(!events.login);
+  $('password').value='sample password';
+  await submit();
+  await run('writes');
+  assert.ok(events.signup && events.login);
+  assert.equal($('.profile-name').textContent,'@MoonCat');
+  assert.equal($('#accountPage').hidden,true);
+  assert.equal($('password').value,'');
+});
+
+test('registered email warning preserves the username for login', async()=>{
+  const {run,events,$,submit}=await fixture();
+  events['.join-buttonclick']();
+  $('username').value='MoonCat';
+  $('password').value='sample password';
+  await submit();
+  $('firstName').value='Sample';
+  $('lastName').value='Person';
+  $('birthday').value='2000-01-01';
+  await submit();
+  run(`signupRequest=realSignupRequest;
+    fetch=async()=>({ok:false,status:409,json:async()=>({detail:'This email is already registered. Try logging in.'})});`);
+  $('email').value='existing@example.org';
   const pending = submit();
-  assert.equal($('#accountSubmit').textContent,'Continuing…');
+  assert.equal($('#accountSubmit').textContent,'Sending…');
   assert.equal($('#accountSubmit').disabled,true);
   await pending;
-  assert.equal($('#accountSubmit').textContent,'Continue');
-  assert.equal(run('location.hash'),'#/join');
-  assert.equal($('#signupBar').value,1);
+  assert.equal($('#accountSubmit').textContent,'Send confirmation link');
+  assert.equal(run('location.hash'),'#/join/email');
   assert.equal($('#accountError').hidden,false);
   assert.match($('#accountError').textContent,/already registered/);
-  assert.equal($('#codeStep').hidden,true);
   assert.equal($('#detailsStep').hidden,true);
   assert.equal($('#accountSubmit').disabled,false);
   assert.equal(events.signup,undefined);
   $('#accountSwitch').onclick();
   assert.equal(run('location.hash'),'#/login');
-  assert.equal($('email').value,'existing@example.org');
+  assert.equal($('username').value,'MoonCat');
   assert.equal($('password').value,'');
 });
 
@@ -351,19 +403,18 @@ test('under 13 stays a guest across signup routes and tab refresh',async()=>{
   const {run,$,events,requests,submit}=await fixture({storage});
   run('saveProject();showChooser()');
   $('#leaveSignup').onclick();
-  $('email').value='example@example.org';
   $('password').value='sample password';
   $('username').value='MoonCat';
   await submit();
-  assert.equal($('#accountTitle').textContent,'Check your email');
-  assert.equal($('#detailsStep').hidden,true);
-  $('code').value='123456';
-  await submit();
+  assert.equal($('#accountTitle').textContent,'About you');
   $('firstName').value='Example';
   $('lastName').value='Name';
   $('birthday').value=(new Date().getFullYear()-10)+'-01-01';
   await submit();
-  assert.equal($('#accountTitle').textContent,'Parent permission needed');
+  assert.equal($('#accountTitle').textContent,'Parent permission needed to continue');
+  assert.equal($('#accountSwitch').hidden,true);
+  assert.doesNotMatch(read('index.html'),/id="parentLogin"/);
+  assert.equal($('#accountSubmit').textContent,'Send approval link');
   assert.equal($('password').value,'sample password');
   assert.equal($('username').disabled,true);
   assert.equal($('email').disabled,true);
@@ -371,14 +422,14 @@ test('under 13 stays a guest across signup routes and tab refresh',async()=>{
   $('guardian').value='parent@example.org';
   await submit();
   assert.equal($('#accountTitle').textContent,'Request sent');
-  assert.deepEqual(events.mail.map(m=>m.action),['send','check','parent-request']);
+  assert.deepEqual(events.mail.map(m=>m.action),['username','parent-request']);
   assert.equal(events.mail.at(-1).data.email,'parent@example.org');
   assert.equal(events.mail.at(-1).data.username,'MoonCat');
   assert.equal(events.mail.at(-1).data.password,'sample password');
   for (const field of Object.values($('#accountForm').elements)) assert.equal(field.value,'');
   await submit();
   assert.equal($('#accountPage').hidden,true);
-  assert.equal(run('projects.size'),1);
+  assert.equal(run('projects.size'),0);
   assert.equal(events.signup,undefined);
   assert.equal(requests.length,0);
   events.accountButtonclick();
@@ -397,13 +448,13 @@ test('opening the parent page only reviews, clicking once makes a decision',asyn
       const calls=[];
       signupRequest=async (action, data)=>{
         calls.push({action,data});
-        return action==='review'?{account:'s•••@example.org'}:{approved:data.decision==='approve'};
+        return action==='review'?{account:'@MoonCat'}:{approved:data.decision==='approve'};
       };
       initPermissionPage()`);
     assert.equal(run('calls.length'),1);
     assert.equal(run('calls[0].action'),'review');
     assert.equal(run('location.hash'),'');
-    assert.match($('#permissionStatus').textContent,/example.org/);
+    assert.match($('#permissionStatus').textContent,/@MoonCat/);
     const button=$('#'+decision+'Account');
     await Promise.all([button.onclick(),button.onclick()]);
     assert.equal(run('calls.length'),2);
@@ -418,7 +469,7 @@ test('approved child logs in directly using the original credentials',async()=>{
   const storage=new Map([['neurolab.parentRequired','1']]);
   const {run,$,events,submit}=await fixture({hash:'#/login',storage});
   events.firstLogin=true;
-  $('email').value='test@example.org';
+  $('username').value='MoonCat';
   $('password').value='wrong password';
   await submit();
   assert.equal(run('account'),null);
@@ -438,21 +489,18 @@ test('signup Back and browser Forward preserve safe steps without replaying requ
   $('username').value='Pilot';
   $('password').value='sample password';
   await submit();
-  $('code').value='123456';
-  await submit();
+  $('firstName').value='Sample';
+  $('lastName').value='Person';
   $('birthday').value=(new Date().getFullYear()-8)+'-01-01';
   await submit();
   assert.equal(run('location.hash'),'#/join/parent');
   $('#accountCancel').onclick();
   assert.equal(run('location.hash'),'#/join/details');
   run('history.back()');
-  assert.equal(run('location.hash'),'#/join/code');
-  assert.equal($('#codeStep').hidden,true);
-  run('history.back()');
   assert.equal(run('location.hash'),'#/join');
-  run('history.forward();history.forward();history.forward()');
-  assert.equal($('#accountTitle').textContent,'Parent permission needed');
-  assert.equal(events.mail.length,2);
+  run('history.forward();history.forward()');
+  assert.equal($('#accountTitle').textContent,'Parent permission needed to continue');
+  assert.equal(events.mail.length,1);
 });
 
 test('age cutoff uses the exact birthday in local calendar time',async()=>{
@@ -476,35 +524,48 @@ test('unapproved parent login keeps draft private, reviewed family login can sav
     if (!approved) {
       assert.equal(requests.length,0);
       assert.equal($('#accountError').hidden,false);
-      assert.equal(run('projects.size'),1);
+      assert.equal(run('projects.size'),0);
     }
   }
 });
 
-test('old parent flag does not skip signup or verification, wrong codes block Next',async()=>{
-  const storage=new Map([['neurolab.parentRequired','1']]);
-  const {events,$,submit}=await fixture({storage});
-  events['.join-buttonclick']();
-  assert.equal($('#parentOptions').hidden,true);
-  $('email').value='person@example.org';
-  $('username').value='Pilot';
+test('a taken username stops signup before personal details',async()=>{
+  const {events,$,submit,run}=await fixture({hash:'#/join'});
+  $('username').value='MoonCat';
+  $('password').value='sample password';
+  events.taken=true;
   await submit();
-  $('code').value='111111';
-  await submit();
-  assert.equal($('#accountError').hidden,false);
+  assert.equal(run('location.hash'),'#/join');
   assert.equal($('#detailsStep').hidden,true);
-  await $('#resendCode').onclick();
-  $('code').value='123456';
-  await submit();
-  $('firstName').value='Sample';
-  $('lastName').value='Person';
-  $('birthday').value='2000-01-01';
-  await submit();
-  assert.ok(events.signup);
-  assert.deepEqual(events.mail.map(x=>x.action),['send','check','send','check','register']);
+  assert.match($('#accountError').textContent,/already taken/);
+  assert.deepEqual(Object.keys(events.mail[0].data),['username']);
 });
 
-test('account URLs load directly and Back clears credentials without losing a draft',async()=>{
+test('account Back switches at most once and then goes home',async()=>{
+  const {run,$,events}=await fixture();
+  events.accountButtonclick();
+  assert.equal($('username').disabled,false);
+  assert.equal($('email').disabled,true);
+  $('#accountSwitch').onclick();
+  $('#accountSwitch').onclick();
+  $('#accountCancel').onclick();
+  assert.equal(run('location.hash'),'#/join');
+  $('#accountCancel').onclick();
+  assert.equal(run('location.hash'),'');
+  assert.equal(run('state.projectId'),null);
+  assert.equal(run('projects.size'),0);
+});
+
+test('homepage has no navigation shortcuts and workspace Back reflects its source',async()=>{
+  const {run,$}=await fixture();
+  assert.doesNotMatch(read('index.html'),/chooserBack|resumeProject/);
+  run("visitPage('#/project/draft1')");
+  assert.equal($('#editorBack').hidden,false);
+  run("visitPage('#/projects'); visitPage('#/project/draft1')");
+  assert.equal($('#editorBack').hidden,true);
+});
+
+test('account URLs load directly and returning home clears credentials and the guest draft',async()=>{
   const {run,$,navigate}=await fixture({hash:'#/login'});
   assert.equal($('#accountPage').hidden,false);
   assert.equal($('#accountTitle').textContent,'Log in');
@@ -519,7 +580,9 @@ test('account URLs load directly and Back clears credentials without losing a dr
   assert.equal($('#accountPage').hidden,true);
   assert.equal($('password').value,'');
   assert.equal($('username').value,'');
-  assert.equal(run('state.projectId'),'draft1');
+  assert.equal(run('state.projectId'),null);
+  assert.equal(run('state.stacks.length'),0);
+  assert.equal(run('unsavedWork()'),false);
   navigate('#/join');
   assert.equal($('#accountTitle').textContent,'Create account');
   $('#accountCancel').onclick();

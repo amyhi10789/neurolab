@@ -8,7 +8,7 @@ import time
 from email.message import EmailMessage
 from threading import RLock
 import secrets
-from fastapi import Request
+from fastapi import BackgroundTasks, Request
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -17,6 +17,8 @@ import logging
 
 import torch
 import signup_registry as registry
+import profile_service as profiles
+from argon2.exceptions import VerificationError
 from firebase_admin import auth
 from firebase_admin.exceptions import FirebaseError
 from google.auth.exceptions import GoogleAuthError
@@ -24,7 +26,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, StrictInt
 
 import datasets
 import trainer
@@ -49,6 +51,7 @@ class TrainingSettings(BaseModel):
     learning_rate: float = 0.001
     epochs: int = 20
     optimizer: str = 'Adam'
+    batch_size: StrictInt = trainer.DEFAULT_BATCH_SIZE
 
 
 class TrainRequest(BaseModel):
@@ -92,7 +95,7 @@ def validate(request: TrainRequest):
     if shape is None:
         return {'ok': False, 'message': f'Unknown dataset "{request.dataset}".'}
     try:
-        trainer.validate_training(request.training.model_dump())
+        trainer.validate_training(request.training.model_dump(), request.task)
         model, _ = split_final_softmax(build_model([l.model_dump() for l in request.model]))
         check_shapes(model, shape, datasets.CLASSES.get(request.dataset, 1))
     except (ModelError, ValueError) as error:
@@ -132,7 +135,7 @@ def predict(request: PredictRequest):
 MAIL_KEYS = ('NEUROLAB_SMTP_HOST', 'NEUROLAB_SMTP_USER', 'NEUROLAB_SMTP_PASSWORD',
              'NEUROLAB_MAIL_FROM')
 mail_lock = RLock()
-challenges = {}
+confirmations = {}
 deliveries = []
 attempts = []
 
@@ -155,7 +158,8 @@ def send_mail(address, subject, body):
 
 
 def validate_address(address):
-    if len(address) > 254 or not re.fullmatch(r"[A-Za-z0-9_.+%-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,63}", address):
+    if (len(address) > 254 or address.lower().endswith('.invalid') or
+            not re.fullmatch(r"[A-Za-z0-9_.+%-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,63}", address)):
         raise HTTPException(400, 'Enter a valid email address.')
 
 
@@ -178,20 +182,20 @@ def limit_delivery(address):
         deliveries.append((now, address.casefold()))
 
 
-class CodeRequest(BaseModel):
-    email: str
+class UsernameRequest(BaseModel):
     username: str
 
 
-class CodeCheck(BaseModel):
-    challenge: str
-    code: str
+class Login(UsernameRequest):
+    password: SecretStr
 
 
-class Enrollment(BaseModel):
-    ticket: str
+class Signup(Login, profiles.Details):
     email: str
-    username: str
+
+
+class Confirmation(BaseModel):
+    token: str
     password: SecretStr
 
 
@@ -202,20 +206,26 @@ def validate_credentials(data):
         raise HTTPException(400, 'Use a password with 12 to 128 characters.')
 
 
-def check_pending(address, username):
+def check_pending(username, email=None):
     with mail_lock:
         prune_permissions()
+        prune_confirmations()
         for item in permissions.values():
-            if item['child'].casefold() == address.casefold():
-                raise HTTPException(409, 'A request is already waiting for your parent or guardian.')
             if item['username'].lower() == username.lower():
+                raise HTTPException(409, registry.TAKEN)
+        for item in confirmations.values():
+            if (item['username'].lower() == username.lower() and
+                    (email is None or item['email'].casefold() != email.casefold())):
                 raise HTTPException(409, registry.TAKEN)
 
 
-def prune_challenges():
-    for key, record in list(challenges.items()):
-        if record['expires'] <= time.monotonic():
-            del challenges[key]
+@app.post('/signup/username')
+def username_available(data: UsernameRequest, request: Request):
+    limit_attempts(request)
+    if registry.username_owner(data.username):
+        raise HTTPException(409, registry.TAKEN)
+    check_pending(data.username)
+    return {'available': True}
 
 
 def check_email_available(address):
@@ -224,77 +234,19 @@ def check_email_available(address):
     except auth.UserNotFoundError:
         return
     except (FirebaseError, GoogleAuthError, OSError, ValueError) as error:
-        logging.getLogger('uvicorn.error').error('Email lookup failed: %r', error)
+        logging.getLogger('uvicorn.error').error('Email lookup failed: %s', type(error).__name__)
         raise HTTPException(503, 'Could not check this email. Please try again later.') from None
     raise HTTPException(409, 'This email is already registered. Try logging in.')
 
 
-@app.post('/signup/send')
-def issue_code(data: CodeRequest, request: Request):
+def prepare_delivery(data, request):
     data.email = data.email.strip()
     validate_address(data.email)
     limit_attempts(request)
     check_email_available(data.email)
     registry.available(data.email, data.username)
-    check_pending(data.email, data.username)
+    check_pending(data.username, data.email)
     limit_delivery(data.email)
-    code = f'{secrets.randbelow(1000000):06d}'
-    send_mail(data.email, 'Your NeuroLab verification code',
-              f'Your NeuroLab code is {code}. It expires in 10 minutes.\n'
-              'Enter it only in NeuroLab. If you did not request it, ignore this message.')
-    key = secrets.token_urlsafe(32)
-    with mail_lock:
-        prune_challenges()
-        for old, record in list(challenges.items()):
-            if record.get('code') and record['email'].casefold() == data.email.casefold():
-                del challenges[old]
-        challenges[key] = dict(email=data.email, code=code, tries=5, expires=time.monotonic()+600)
-    return {'challenge': key}
-
-
-@app.post('/signup/check')
-def check_code(data: CodeCheck):
-    with mail_lock:
-        prune_challenges()
-        record = challenges.get(data.challenge)
-        if not record or 'code' not in record:
-            raise HTTPException(400, 'Request a new code.')
-        record['tries'] -= 1
-        if not re.fullmatch('[0-9]{6}', data.code) or not secrets.compare_digest(record['code'], data.code):
-            if record['tries'] <= 0:
-                del challenges[data.challenge]
-                raise HTTPException(400, 'Too many attempts. Request a new code.')
-            raise HTTPException(400, 'That code does not match. Try again.')
-        del challenges[data.challenge]
-        ticket = secrets.token_urlsafe(32)
-        challenges[ticket] = dict(email=record['email'], expires=time.monotonic()+900)
-        return {'ticket': ticket}
-
-
-def ticket_record(key):
-    prune_challenges()
-    record = challenges.get(key)
-    if not record or 'code' in record:
-        raise HTTPException(410, 'Verification expired. Please start again.')
-    return record
-
-
-@app.post('/signup/register')
-def finish_registration(data: Enrollment):
-    validate_credentials(data)
-    with mail_lock:
-        record = ticket_record(data.ticket)
-        if record.get('parent') or record['email'] != data.email:
-            raise HTTPException(400, 'Verify your email again.')
-        del challenges[data.ticket]
-    try:
-        check_pending(data.email, data.username)
-        registry.register(data.email, data.username, data.password.get_secret_value())
-    except HTTPException:
-        with mail_lock:
-            challenges[data.ticket] = record
-        raise
-    return {'verified': True}
 
 
 LINK_LIFETIME = 24 * 60 * 60
@@ -312,6 +264,68 @@ def site_origin(request):
     return f'http://localhost:{port}'
 
 
+def prune_confirmations():
+    for key, item in list(confirmations.items()):
+        if time.monotonic() >= item['expires']:
+            del confirmations[key]
+
+
+@app.post('/signup/send-link')
+def send_confirmation(data: Signup, request: Request):
+    details = data.cleaned()
+    if profiles.age(data.birthday) < 13:
+        raise HTTPException(400, 'Check your birthday. Children under 13 need parent permission.')
+    validate_credentials(data)
+    origin = site_origin(request)
+    prepare_delivery(data, request)
+    token = secrets.token_urlsafe(32)
+    verifier = registry.hasher.hash(data.password.get_secret_value())
+    send_mail(data.email, 'Confirm your NeuroLab account',
+              'Open this link and enter the password you chose to confirm your account and log in.\n\n'
+              f'{origin}/?confirm=1#{token}\n\n'
+              'This link expires in 24 hours. If you did not request an account, ignore this email.')
+    with mail_lock:
+        prune_confirmations()
+        for key, item in list(confirmations.items()):
+            if item['email'].casefold() == data.email.casefold():
+                del confirmations[key]
+        confirmations[token] = dict(email=data.email, username=data.username, verifier=verifier, details=details,
+                                    expires=time.monotonic()+LINK_LIFETIME, tries=5)
+    return {'sent': True}
+
+
+@app.post('/signup/confirm')
+def confirm_account(data: Confirmation, request: Request):
+    limit_attempts(request)
+    with mail_lock:
+        prune_confirmations()
+        record = confirmations.get(data.token)
+        if not record:
+            raise HTTPException(410, 'This link expired or was already used. Log in or sign up again.')
+        if record.get('busy'):
+            raise HTTPException(409, 'This link is already being confirmed.')
+        record['busy'] = True
+    try:
+        password = data.password.get_secret_value()
+        try:
+            registry.hasher.verify(record['verifier'], password)
+        except VerificationError:
+            with mail_lock:
+                record['tries'] -= 1
+                if not record['tries']:
+                    confirmations.pop(data.token, None)
+                    raise HTTPException(410, 'Too many tries. Sign up again for a new link.') from None
+            raise HTTPException(400, 'Enter the password you chose when you signed up.') from None
+        check_pending(record['username'], record['email'])
+        registry.register(record['email'], record['username'], password, record['details'])
+        with mail_lock:
+            confirmations.pop(data.token, None)
+        return {'email': record['email']}
+    finally:
+        with mail_lock:
+            record.pop('busy', None)
+
+
 def prune_permissions():
     now = time.monotonic()
     for key, item in list(permissions.items()):
@@ -319,37 +333,27 @@ def prune_permissions():
             del permissions[key]
 
 
-def mailbox(address):
-    local, domain = address.casefold().split('@')
-    if domain in ('gmail.com', 'googlemail.com'):
-        return local.split('+')[0].replace('.', '') + '@gmail.com'
-    return address.casefold()
-
-
 @app.post('/signup/parent-request')
-def request_permission(data: Enrollment, request: Request):
+def request_permission(data: Signup, request: Request):
     validate_credentials(data)
-    data.email = data.email.strip()
-    validate_address(data.email)
+    details = data.cleaned()
+    if profiles.age(data.birthday) >= 13:
+        raise HTTPException(400, 'Use your own email to confirm your account.')
+    guardian = data.email.strip()
+    validate_address(guardian)
     origin = site_origin(request)
-    with mail_lock:
-        record = ticket_record(data.ticket)
-        child = record['email']
-        if mailbox(child) == mailbox(data.email):
-            raise HTTPException(400, 'Use a different email for your parent or guardian.')
-        del challenges[data.ticket]
+    limit_attempts(request)
+    if registry.username_owner(data.username):
+        raise HTTPException(409, registry.TAKEN)
     token = secrets.token_urlsafe(32)
+    verifier = registry.hasher.hash(data.password.get_secret_value())
+    with mail_lock:
+        check_pending(data.username)
+        limit_delivery(guardian)
+        permissions[token] = dict(guardian=guardian, uid=uuid.uuid4().hex, username=data.username, details=details,
+                                  verifier=verifier, sending=True, expires=time.monotonic()+LINK_LIFETIME)
     try:
-        limit_attempts(request)
-        registry.available(child, data.username)
-        verifier = registry.hasher.hash(data.password.get_secret_value())
-        with mail_lock:
-            check_pending(child, data.username)
-            permissions[token] = dict(child=child, guardian=data.email, uid=uuid.uuid4().hex,
-                                      username=data.username, verifier=verifier, sending=True,
-                                      origin=origin, expires=time.monotonic()+LINK_LIFETIME)
-        limit_delivery(data.email)
-        send_mail(data.email, 'Review a NeuroLab account request', f"""A child asked for your permission to join NeuroLab, a tool for learning to build and test models.
+        send_mail(guardian, 'Review a NeuroLab account request', f"""A child asked for your permission to join NeuroLab, a tool for learning to build and test models.
 
 Review the request on NeuroLab and choose Approve account or Decline.
 {origin}/?parent=1#{token}
@@ -357,14 +361,12 @@ Review the request on NeuroLab and choose Approve account or Decline.
 This private link expires in 24 hours. Opening it does not grant permission.
 If you do not recognize this request, decline or ignore it.
 
-NeuroLab uses the verified child email, chosen username, a protected password verifier and your email for this request. Approval lets the child log in with Firebase and save private projects in Cloud Firestore. Gmail delivers these messages. The child can keep building as a guest without an account.
+NeuroLab saves the child's name, birthday, username and your recovery email privately in Firestore after approval. Your inbox receives password resets and birthday corrections. At 13, your child can verify their own email to take over recovery. No child email is needed now. Firebase manages sign-in. Gmail delivers these messages. The child can keep building as a guest without an account.
 
 Reply to this email to ask questions, review or delete information, or withdraw permission.""")
     except HTTPException:
         with mail_lock:
             permissions.pop(token, None)
-            record['parent'] = True
-            challenges[data.ticket] = record
         raise
     with mail_lock:
         permissions[token]['sending'] = False
@@ -393,8 +395,7 @@ def get_permission(token):
 def review_permission(data: PermissionLink):
     with mail_lock:
         item = get_permission(data.token)
-        name, domain = item['child'].split('@')
-        return {'account': name[0] + '•••@' + domain}
+        return {'account': '@' + item['username']}
 
 
 @app.post('/signup/decision')
@@ -410,21 +411,15 @@ def decide_permission(data: Decision, request: Request):
     try:
         limit_attempts(request)
         if not item.get('approved'):
-            check_email_available(item['child'])
-            registry.reserve(item['child'], item['username'], item['uid'], item['verifier'])
+            registry.reserve(registry.child_identifier(item['uid']), item['username'], item['uid'], item['verifier'],
+                             details=dict(**item['details'], guardian=item['guardian']))
             item['approved'] = True
             del item['verifier']
-        if not item.get('confirmed'):
-            send_mail(item['guardian'], 'NeuroLab permission confirmation',
-                      'You approved a child account for private projects on NeuroLab. '
-                      'Reply to this email to withdraw permission, request access or deletion, '
-                      'or tell us if you did not approve this request.')
-            item['confirmed'] = True
-        send_mail(item['child'], 'Your NeuroLab account has been approved!',
-                  'Your parent or guardian approved your NeuroLab account!\n\n'
-                  'Log in with the email and password you chose when you signed up.\n'
-                  f"{item['origin']}/#/login\n\n"
-                  'If you did not request this, please reply to let us know.')
+        send_mail(item['guardian'], 'NeuroLab permission confirmation',
+                  'You approved a child account for private projects on NeuroLab. '
+                  'Your child can now log in with their chosen username and password. '
+                  'Reply to this email to withdraw permission, request access or deletion, '
+                  'or tell us if you did not approve this request.')
     except HTTPException:
         with mail_lock:
             item['sending'] = False
@@ -435,23 +430,49 @@ def decide_permission(data: Decision, request: Request):
     return {'approved': True}
 
 
-class Login(BaseModel):
-    email: str
-    password: SecretStr
-
-
-@app.post('/signup/first-login')
-def first_login(data: Login, request: Request):
-    address = data.email.strip()
-    validate_address(address)
+@app.post('/signup/login')
+def username_login(data: Login, request: Request):
     limit_attempts(request)
     password = data.password.get_secret_value()
-    return {'ready': 12 <= len(password) <= 128 and registry.first_login(address, password)}
+    if 1 <= len(password) <= 128 and registry.NAME.fullmatch(data.username):
+        address = registry.login_address(data.username, password)
+        if address:
+            return {'email': address}
+    raise HTTPException(401, 'Check your username and password and try again.')
 
 
 @app.post('/signup/approved')
 def approved_in_another_tab(data: PermissionLink):
     return {'approved': registry.approved(data.token)}
+
+
+@app.post('/signup/profile')
+def account_profile(data: profiles.Session):
+    return profiles.get_profile(data)
+
+
+@app.post('/signup/edit')
+def edit_profile(data: profiles.Edit, request: Request):
+    limit_attempts(request)
+    return profiles.edit_profile(data, site_origin(request), send_mail, validate_address, limit_delivery)
+
+
+@app.post('/signup/recover')
+def reset_request(data: profiles.Recovery, request: Request, background: BackgroundTasks):
+    address = data.email.strip()
+    validate_address(address)
+    limit_attempts(request)
+    if not all(os.environ.get(key) for key in MAIL_KEYS):
+        raise HTTPException(503, 'Email delivery is not set up yet.')
+    limit_delivery(address)
+    background.add_task(profiles.deliver_resets, address, site_origin(request), send_mail)
+    return {'requested': True}
+
+
+@app.post('/signup/action')
+def account_action(data: profiles.Action, request: Request):
+    limit_attempts(request)
+    return profiles.complete(data)
 
 
 # Only publish UI assets, not the local checkout, data or Python environment.
@@ -463,6 +484,6 @@ app.mount('/fonts', StaticFiles(directory=ROOT / 'fonts'), name='fonts')
 @app.get('/{asset}')
 def frontend(asset: str = 'index.html'):
     if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js',
-                     'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'firebase-config.js'}:
+                     'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'profile.js', 'firebase-config.js'}:
         raise HTTPException(404)
     return FileResponse(ROOT / asset)

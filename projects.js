@@ -3,10 +3,12 @@ const projects = new Map();
 
 // The URL identifies the page. Drafts and signup fields never enter history.
 function visitPage(hash, replace = false) {
-  if (location.hash === hash) return;
-  const url = hash || location.pathname;
-  if (replace) history.replaceState(history.state, '', url);
-  else history.pushState({fromLab: true}, '', url);
+  if (location.hash !== hash) {
+    const url = hash || location.pathname;
+    if (replace) history.replaceState(history.state, '', url);
+    else history.pushState({fromLab: true, previous: location.hash}, '', url);
+  }
+  if (hash.startsWith('#/project/')) $('#editorBack').hidden = history.state?.previous !== '';
 }
 
 function labRoute() {
@@ -33,6 +35,7 @@ function restoreLabPage(hash) {
   if (hash === '#/projects' && account) return showProjects();
   if (page.open) page.close();
   if (hash.startsWith('#/project/')) {
+    if (hash === labRoute()) return visitPage(hash);
     const project = projects.get(hash.slice('#/project/'.length));
     if (project) {
       if (labRoute() !== hash) {
@@ -62,32 +65,31 @@ function saveProject() {
   if (switchingAccount || !state.projectId || $('.app-shell').inert) return;
   clearTimeout(saveProject.timer);
   saveProject.timer = null;
+  const status = $('#savedState');
+  status.disabled = !!account;
+  if (!account) {
+    status.textContent = 'Guest · Log in to save';
+    return;
+  }
   const title = $('#projectTitle').value.trim() || projects.get(state.projectId)?.title || nextProjectName(state.task);
   const project = {
     ...modelJSON(), id: state.projectId, title, project: title, updated: Date.now(),
     stacks: structuredClone(state.stacks), view: canvasView()
   };
   projects.set(project.id, project);
-  const status = $('#savedState');
-  status.disabled = !!account;
-  if (account) {
-    $('#savedState').textContent = 'Saving…';
-    writeProject('save', project).then(() => {
-      if (state.projectId === project.id && projects.get(project.id) === project)
-        $('#savedState').textContent = 'Saved to account';
-    }).catch(err => {
-      if (projects.get(project.id) !== project) return;
-      project.sessionOnly = true;
-      if (state.projectId === project.id) {
-        status.textContent = 'Not saved · Retry';
-        status.disabled = false;
-      }
-      showToast(err.message);
-    });
-    return;
-  }
-  project.sessionOnly = true;
-  status.textContent = 'Guest · Log in to save';
+  status.textContent = 'Saving…';
+  writeProject('save', project).then(() => {
+    if (state.projectId === project.id && projects.get(project.id) === project)
+      status.textContent = 'Saved to account';
+  }).catch(err => {
+    if (projects.get(project.id) !== project) return;
+    project.sessionOnly = true;
+    if (state.projectId === project.id) {
+      status.textContent = 'Not saved · Retry';
+      status.disabled = false;
+    }
+    showToast(err.message);
+  });
 }
 
 function renderProjects() {
@@ -198,7 +200,6 @@ function bindProjectActions() {
       confirm.disabled = false;
     }
     dialog.close();
-    updateResumeProject();
     renderProjects();
     const current = $$('.project-open').find(button => button.dataset.projectId === project.id);
     (current || $('.project-open') || $('#projectsNew')).focus();
@@ -216,7 +217,7 @@ function bindProjectEvents() {
   });
   title.addEventListener('change', () => {
     saveProject();
-    title.value = projects.get(state.projectId).title;
+    title.value = projects.get(state.projectId)?.title || title.value.trim() || nextProjectName(state.task);
   });
   $$('.my-projects').forEach(button => button.addEventListener('click', showProjects));
   const back = () => goBack(() => { page.close(); visitPage(labRoute(), true); });
@@ -237,5 +238,4 @@ function bindProjectEvents() {
     selectTask(project.task, project);
   }
   $('#projectGrid').addEventListener('click', reopen);
-  $('#resumeProject').addEventListener('click', reopen);
 }

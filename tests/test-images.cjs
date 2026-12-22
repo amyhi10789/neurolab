@@ -39,6 +39,14 @@ for (const [type, initial] of Object.entries({conv2d: 3, convtranspose2d: 3, max
   }
 });
 
+test('Digit reader sample keeps its square convolution and pooling sizes', () => {
+  const run = builder();
+  run('state.stacks = sampleProject("image").stacks');
+  assert.equal(run('trainingIssue()'), '');
+  assert.equal(run('modelJSON().model[0].params.kernel_size'), 3);
+  assert.equal(run('modelJSON().model[2].params.kernel_size'), 2);
+});
+
 test('GELU and ELU expose settings in both modes and pass edits to training and code', () => {
   const run = builder();
   run('function outlineSVG() { return ""; } add("gelu", "elu"); const [,,gelu,elu] = stack.blocks');

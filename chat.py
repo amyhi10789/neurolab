@@ -111,7 +111,11 @@ def ask_claude(system, messages):
         raise HTTPException(502, 'The helper could not be reached. Please try again.') from None
     if response.status_code != 200:
         # Log only the status. Never log what the student typed or the API key.
-        logging.getLogger('uvicorn.error').error('Chat API returned status %s', response.status_code)
+        try:
+            detail = response.json().get('error', {}).get('message', '')[:200]
+        except ValueError:
+            detail = ''
+        logging.getLogger('uvicorn.error').error('Chat API returned status %s: %s', response.status_code, detail)
         raise HTTPException(502, 'The helper is having trouble right now. Please try again.')
     try:
         blocks = response.json().get('content', [])

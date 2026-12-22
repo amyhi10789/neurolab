@@ -872,12 +872,17 @@ svg {
 #codeButton[aria-expanded="true"] { background: #eee8fc }
 .workspace-toolbar { flex-wrap: wrap; row-gap: 4px }
 .toolbar-actions { margin-left: auto }
-#codePanel { height: min(36%, 340px); flex: none; background: #faf8ff; border-top: 1px solid var(--line); user-select: text }
+.workspace { --code-height: min(36%, 340px) }
+#codePanel { position: relative; height: var(--code-height); flex: none; background: #faf8ff; border-top: 1px solid var(--line); user-select: text }
+#codeResize { position: absolute; inset: 0 0 auto; height: 12px; cursor: ns-resize; touch-action: none; user-select: none }
+#codeResize::after { content: ''; display: block; margin: 3px auto; width: 48px; height: 5px; border-radius: 6px; background: #c8bce1 }
+#codeResize:is(:hover, :focus-visible, :active)::after { background: var(--violet) }
+@media (pointer: coarse) { #codeResize { inset-inline: 30%; height: 28px } }
 #codePanel header { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px; height: 38px; color: var(--violet); font-size: 14px }
 #closeCode { font-size: 22px; width: 30px; border-radius: 10px }
 #closeCode:hover { background: #eee8fc }
 #codePanel pre { margin: 0; height: calc(100% - 38px); overflow: auto; padding: 0 16px 14px; font: 13px/1.6 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
-#codePanel:not([hidden]) ~ .view-controls { bottom: calc(min(36%, 340px) + 12px) }
+#codePanel:not([hidden]) ~ .view-controls { bottom: calc(var(--code-height) + 12px) }
 .view-controls {
   position: absolute;
   right: 20px;

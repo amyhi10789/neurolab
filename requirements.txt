@@ -3,8 +3,11 @@ requests>=2.31
 firebase-admin>=6.5,<8
 argon2-cffi>=23.1
 uvicorn
-torch
-torchvision
+# Render uses Linux x86_64 and CPython 3.14. Keep the GPU runtime out of its small instance.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.16.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl#sha256=829879eec072385f61e5bd371a2e55fd8e6e23068e58eb6562ea5c933a3fd47e ; sys_platform == "linux" and platform_machine == "x86_64" and python_version == "3.14"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.29.1%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl#sha256=265b7c27a54bd17fad35494e478ddcf9028187898a8b1c73df515b8be83bc44f ; sys_platform == "linux" and platform_machine == "x86_64" and python_version == "3.14"
+torch ; sys_platform != "linux" or platform_machine != "x86_64" or python_version != "3.14"
+torchvision ; sys_platform != "linux" or platform_machine != "x86_64" or python_version != "3.14"
 scikit-learn
 pandas
 pillow

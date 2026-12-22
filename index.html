@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=bars5" />
+  <link rel="stylesheet" href="styles.css?v=resize1" />
   <meta name="referrer" content="no-referrer" />
   <link rel="icon" href="brain.svg" />
 </head>
@@ -213,6 +213,9 @@
           </div>
         </div>
         <section id="codePanel" aria-label="PyTorch code" hidden>
+          <div id="codeResize" role="separator" tabindex="0" aria-label="Resize PyTorch code"
+            aria-controls="codePanel" aria-orientation="horizontal" aria-valuenow="36"
+            title="Drag up or down to resize. Double-click to reset."></div>
           <header>
             <strong>PyTorch code</strong>
             <button type="button" id="closeCode" aria-label="Close code panel">×</button>

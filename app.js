@@ -155,6 +155,11 @@ function backFromWorkspace() {
 }
 
 function selectTask(taskKey, saved = null) {
+  // Start the shared Render worker while the student builds. Train also
+  // initializes it if the server has gone to sleep or this request fails.
+  if (API === 'https://neurolab-q5z3.onrender.com') {
+    fetch(API + '/prepare', { method: 'POST' }).catch(() => {});
+  }
   const task = tasks[taskKey];
   state.task = taskKey;
   state.mode = saved?.mode === 'advanced' ? 'advanced' : loadMode();
@@ -414,6 +419,47 @@ function pytorchCode() {
 
 function refreshCode() {
   if (!$('#codePanel').hidden) $('#codeText').textContent = pytorchCode();
+}
+
+function bindCodeResize() {
+  const handle = $('#codeResize'), panel = $('#codePanel'), workspace = panel.parentElement;
+  let preferred = null, drag;
+  function resize() {
+    if (panel.hidden || !workspace.clientHeight) return;
+    const available = workspace.clientHeight - $('.workspace-toolbar').offsetHeight;
+    const max = Math.max(0, available - Math.min(130, available / 2));
+    const min = Math.min(100, max);
+    const height = Math.round(Math.max(min, Math.min(max, preferred ?? Math.min(workspace.clientHeight * .36, 340))));
+    workspace.style.setProperty('--code-height', height + 'px');
+    handle.setAttribute('aria-valuemin', min);
+    handle.setAttribute('aria-valuemax', Math.round(max));
+    handle.setAttribute('aria-valuenow', height);
+    handle.setAttribute('aria-valuetext', height + ' pixels');
+  }
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || drag) return;
+    handle.setPointerCapture(event.pointerId);
+    drag = {id: event.pointerId, y: event.clientY, height: panel.offsetHeight};
+  });
+  handle.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    preferred = drag.height + drag.y - event.clientY;
+    resize();
+  });
+  handle.addEventListener('lostpointercapture', () => { drag = null; });
+  handle.addEventListener('dblclick', () => { preferred = null; resize(); });
+  handle.addEventListener('keydown', event => {
+    const heights = {ArrowUp: panel.offsetHeight + 24, ArrowDown: panel.offsetHeight - 24,
+      Home: 0, End: workspace.clientHeight, Enter: null};
+    if (!Object.hasOwn(heights, event.key)) return;
+    event.preventDefault();
+    preferred = heights[event.key];
+    resize();
+  });
+  const observer = new ResizeObserver(resize);
+  observer.observe(workspace);
+  observer.observe($('.workspace-toolbar'));
+  observer.observe(panel);
 }
 
 function toggleCode(open) {
@@ -690,6 +736,7 @@ function bindEvents() {
   $('#newProjectButton').addEventListener('click', showChooser);
   $('#labToggle').addEventListener('click', () => toggleLab(!$('#trainingLab').classList.contains('open')));
   $('#closeLab').addEventListener('click', () => toggleLab(false));
+  bindCodeResize();
   $('#codeButton').addEventListener('click', () => toggleCode($('#codePanel').hidden));
   $('#closeCode').addEventListener('click', () => toggleCode(false));
   $('#undoButton').addEventListener('click', () => {

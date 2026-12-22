@@ -155,6 +155,11 @@ function backFromWorkspace() {
 }
 
 function selectTask(taskKey, saved = null) {
+  // Start the shared Render worker while the student builds. Train also
+  // initializes it if the server has gone to sleep or this request fails.
+  if (API === 'https://neurolab-q5z3.onrender.com') {
+    fetch(API + '/prepare', { method: 'POST' }).catch(() => {});
+  }
   const task = tasks[taskKey];
   state.task = taskKey;
   state.mode = saved?.mode === 'advanced' ? 'advanced' : loadMode();

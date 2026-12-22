@@ -59,3 +59,14 @@ class HostedTests(unittest.TestCase):
         self.addCleanup(server.RUNS.pop, done['run_id'])
         response = self.client.post('/predict', json={'run_id': done['run_id'], 'values': done['examples'][0]})
         self.assertEqual(len(response.json()['probabilities']), 3)
+
+    def test_workspace_prepares_optimizer_once_without_starting_a_run(self):
+        import trainer
+        with patch.object(server, '_prepared', False), patch.dict(trainer.OPTIMIZERS, Adam=unittest.mock.Mock()):
+            before = list(server.RUNS)
+            for _ in range(2):
+                response = self.client.post('/prepare')
+                self.assertEqual(response.json(), {'ready': True})
+                self.assertEqual(response.headers['access-control-allow-origin'], server.PAGES_ORIGIN)
+            trainer.OPTIMIZERS['Adam'].assert_called_once()
+            self.assertEqual(before, list(server.RUNS))

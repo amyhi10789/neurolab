@@ -17,6 +17,12 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import requests
+
+if os.environ.get('RENDER'):
+    # Set before importing NumPy or PyTorch, including during live shape checks.
+    for key in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
+        os.environ[key] = '1'
+
 import signup_registry as registry
 import profile_service as profiles
 from argon2.exceptions import VerificationError
@@ -69,6 +75,28 @@ def line(payload):
     return json.dumps(payload) + '\n'
 
 
+_prepare_lock = threading.Lock()
+_prepared = False
+
+
+def prepare_training():
+    global _prepared
+    with _prepare_lock:
+        if not _prepared:
+            import trainer
+            # Optimizers load additional modules on first construction. Use a
+            # single zero tensor so this doesn't train or change the random seed.
+            trainer.OPTIMIZERS['Adam']([trainer.torch.zeros(1, requires_grad=True)])
+            _prepared = True
+
+
+@app.post('/prepare')
+def prepare_workspace():
+    if os.environ.get('RENDER'):
+        prepare_training()
+    return {'ready': True}
+
+
 @app.post('/train')
 def train(request: TrainRequest):
     """Streams newline-delimited JSON: one {"type":"epoch"} per epoch, then {"type":"done"}."""
@@ -80,6 +108,8 @@ def train(request: TrainRequest):
 
     def training_events():
         # Import on the worker after sending the first status to the browser.
+        if os.environ.get('RENDER'):
+            prepare_training()
         import trainer
         from builder import ModelError
         try:

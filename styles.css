@@ -147,6 +147,43 @@ svg {
   position: relative
 }
 
+.workspace-opening {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  background: var(--dots), var(--paper);
+  font-size: 17px;
+  font-weight: 850;
+  animation: reveal-workspace 1800ms ease-in both;
+}
+.workspace-opening svg { width: 220px; height: 154px; stroke-width: 2.8 }
+.snap-piece { animation: snap-piece 480ms ease-out both }
+.snap-stars { transform-origin: center; animation: snap-stars 350ms 1050ms ease-out both }
+@media (prefers-reduced-motion: reduce) {
+  .snap-piece, .snap-stars { animation-name: fade-piece }
+}
+@keyframes fade-piece {
+  from { opacity: 0 }
+  to { opacity: 1 }
+}
+@keyframes snap-piece {
+  from { transform: translate(var(--offset), 24px); opacity: 0 }
+  65% { transform: translate(0, -3px); opacity: 1 }
+  to { transform: translate(0, 0) }
+}
+@keyframes snap-stars {
+  from { opacity: 0; transform: scale(.8) }
+  70% { opacity: 1; transform: scale(1.05) }
+  to { transform: scale(1) }
+}
+@keyframes reveal-workspace {
+  0%, 76% { opacity: 1 }
+  to { opacity: 0; visibility: hidden }
+}
+
 .modal-backdrop {
   display: none;
   position: fixed;

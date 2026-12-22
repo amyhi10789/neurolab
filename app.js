@@ -449,10 +449,49 @@ function openBlockMenu(block) {
   $('button:not(:disabled)', menu).focus({ preventScroll: true });
 }
 
+function animateWorkspaceOpening(taskKey) {
+  const loader = document.createElement('div');
+  loader.className = 'workspace-opening';
+  loader.setAttribute('role', 'status');
+  loader.innerHTML = `
+    <svg viewBox="0 0 240 168" aria-hidden="true">
+      <g transform="translate(52 38)">
+        <g class="snap-piece" style="--offset:30px">
+          <path fill="${categoryMeta.events.color}" d="${pieceOutline(112,34,'hat')}"/>
+          <path d="M32 14v3m23-3v3m-16 1q4.5 6 9 0" stroke-width="3"/>
+          <path d="M24 21h4m31 0h4" stroke="#ed9294" stroke-width="4"/>
+        </g>
+        <g transform="translate(0 32)">
+          <path class="snap-piece" style="--offset:-40px;animation-delay:340ms"
+            fill="${tasks[taskKey].color}" d="${pieceOutline(136,34,'layer')}"/>
+        </g>
+        <g transform="translate(0 64)">
+          <path class="snap-piece" style="--offset:36px;animation-delay:680ms"
+            fill="${taskKey === 'regression' ? categoryMeta.basic.color : categoryMeta.activation.color}"
+            d="${pieceOutline(96,34,'layer')}"/>
+        </g>
+      </g>
+      <g class="snap-stars" fill="#ffe887">
+        <path d="M193 28q0 12 11 12-11 0-11 12 0-12-11-12 11 0 11-12Z"/>
+        <path d="M30 80q0 9 8 9-8 0-8 9 0-9-8-9 8 0 8-9Z"/>
+      </g>
+    </svg>
+    Opening workspace…`;
+  document.body.append(loader);
+  const cleanup = setTimeout(() => loader.remove(), 2100);
+  loader.onanimationend = event => {
+    if (event.target !== loader) return;
+    clearTimeout(cleanup);
+    loader.remove();
+  };
+}
+
 function bindEvents() {
   $('#taskOptions').addEventListener('click', event => {
     const button = event.target.closest('[data-task]');
-    if (button) selectTask(button.dataset.task);
+    if (!button) return;
+    animateWorkspaceOpening(button.dataset.task);
+    selectTask(button.dataset.task);
   });
   bindProjectEvents();
   $('#editorBack').onclick = () => goBack(() => {

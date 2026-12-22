@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=opening2" />
+  <link rel="stylesheet" href="styles.css?v=bars4" />
   <meta name="referrer" content="no-referrer" />
   <link rel="icon" href="brain.svg" />
 </head>
@@ -271,6 +271,7 @@
               <button type="button" id="nextExample">Next example ↻</button>
             </div>
             <div id="testFields"></div>
+            <div class="prob-bars" id="probBars" hidden aria-live="polite"></div>
           </form>
 
           <section class="control-section results-section">
@@ -391,7 +392,7 @@
 
   <dialog id="leaveDialog" aria-labelledby="leaveTitle">
     <h2 id="leaveTitle">Save your project?</h2>
-    <p>Your project won’t be saved if you leave as a guest. Log in or create an account to save it.</p>
+    <p>You're working as a guest. Log in or create an account to save.</p>
     <button type="button" class="primary-action" id="leaveLogin">Log in to save</button>
     <button type="button" class="secondary-action" id="leaveSignup">Create account</button>
   </dialog>
@@ -510,12 +511,12 @@
 
   <script src="pieces.js?v=batch1"></script>
   <script src="workspace.js?v=modesProfiles1"></script>
-  <script src="projects.js?v=guestDraft1"></script>
-  <script src="training.js?v=cloud2"></script>
+  <script src="projects.js?v=usernames1"></script>
+  <script src="training.js?v=bars4"></script>
   <script src="firebase-config.js?v=cloud1"></script>
   <script src="profile.js?v=projectsSettings1"></script>
-  <script src="accounts.js?v=guestDraft1"></script>
-  <script src="app.js?v=guestBack1"></script>
+  <script src="accounts.js?v=cloud2"></script>
+  <script src="app.js?v=bars2"></script>
 </body>
 
 </html>

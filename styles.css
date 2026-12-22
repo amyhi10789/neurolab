@@ -237,6 +237,8 @@ svg {
   display: flex;
   flex-direction: column;
   align-items: center;
+  cursor: pointer;
+  text-align: center;
   padding: 34px 17px 22px;
   transition: transform .18s ease;
   border-radius: 20px;
@@ -280,8 +282,32 @@ svg {
   font-weight: 650
 }
 
+.task-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: auto
+}
+
+.sample-button {
+  padding: 6px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 850;
+  white-space: nowrap;
+  transition: transform .15s, background .15s
+}
+
+.sample-button:hover {
+  background: var(--mist);
+  transform: translateY(-2px)
+}
+
 .arrow {
-  margin-top: auto;
   background: var(--paper);
   border: 2px solid;
   border-radius: 50%;
@@ -2058,6 +2084,17 @@ svg {
     gap: 4px 12px;
     padding: 24px 16px 17px;
     text-align: left
+  }
+
+  .task-actions {
+    display: contents
+  }
+
+  .sample-button {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: start;
+    margin-top: 2px
   }
 
   .task-art,

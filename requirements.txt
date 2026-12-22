@@ -1,3 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 fastapi
 requests>=2.31
 firebase-admin>=6.5,<8

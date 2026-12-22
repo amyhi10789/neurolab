@@ -110,15 +110,56 @@ function paramValue(block, param) {
   return sizes;
 }
 
+// Ready-made models for the "View samples" buttons. Each one is small enough for Simple mode.
+const SAMPLE_MODELS = {
+  classification: {
+    title: 'Sample: Iris classifier', dataset: 'iris',
+    training: { learning_rate: .01, epochs: 40 },
+    layers: [['linear', { in_features: 4, out_features: 16 }], ['relu'], ['linear', { in_features: 16, out_features: 3 }]]
+  },
+  regression: {
+    title: 'Sample: House price predictor', dataset: 'housing',
+    training: { learning_rate: .01, epochs: 30 },
+    layers: [['linear', { in_features: 8, out_features: 16 }], ['relu'], ['linear', { in_features: 16, out_features: 1 }]]
+  },
+  image: {
+    title: 'Sample: Digit reader', dataset: 'mnist',
+    training: { learning_rate: .001, epochs: 5, batch_size: 64 },
+    layers: [['conv2d', { in_channels: 1, out_channels: 4, kernel_size: 3 }], ['relu'], ['maxpool2d', { kernel_size: 2 }],
+      ['flatten'], ['linear', { in_features: 676, out_features: 10 }]]
+  }
+};
+
+function sampleProject(taskKey) {
+  const sample = SAMPLE_MODELS[taskKey];
+  const control = { id: uid(), type: 'control', optimizer: 'Adam', ...sample.training, dataset: sample.dataset };
+  const layers = sample.layers.map(([type, values]) => ({ id: uid(), type, ...Object.fromEntries(
+    blockCatalog[type].params.map(param => [param.key, param.value])), ...values }));
+  return {
+    title: sample.title, mode: 'simple', view: { x: 0, y: 0 },
+    training: { ...sample.training, optimizer: 'Adam' },
+    stacks: [{ x: 64, y: 36, blocks: [{ id: uid(), type: 'train' }, control, ...layers] }]
+  };
+}
+
+function startSample(taskKey) {
+  animateWorkspaceOpening(taskKey);
+  selectTask(taskKey, sampleProject(taskKey));
+  setTimeout(() => showToast('Sample loaded. Press “Train model” to try it!'), 1800);
+}
+
 function renderTaskOptions() {
   paintPieces($('#taskOptions'), Object.entries(tasks).map(([key, task]) => `
-    <button class="task-option" type="button" data-task="${key}" style="--piece:${task.color}">
+    <div class="task-option" role="button" tabindex="0" data-task="${key}" style="--piece:${task.color}">
       ${outlineSVG('card')}
       <svg class="task-art" aria-hidden="true" viewBox="0 0 170 120">${taskArt[key]}</svg>
       <strong>${task.name}</strong>
       <span>${task.description}</span>
-      <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-    </button>`).join(''));
+      <div class="task-actions">
+        <button class="sample-button" type="button" data-sample="${key}">View samples</button>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </div>
+    </div>`).join(''));
 }
 
 function showChooser(restoring = false) {
@@ -594,10 +635,19 @@ function animateWorkspaceOpening(taskKey) {
 
 function bindEvents() {
   $('#taskOptions').addEventListener('click', event => {
+    const sample = event.target.closest('[data-sample]');
+    if (sample) return startSample(sample.dataset.sample);
     const button = event.target.closest('[data-task]');
     if (!button) return;
     animateWorkspaceOpening(button.dataset.task);
     selectTask(button.dataset.task);
+  });
+  $('#taskOptions').addEventListener('keydown', event => {
+    const card = event.target.closest('.task-option');
+    if (card === event.target && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      card.click();
+    }
   });
   bindProjectEvents();
   $('#editorBack').onclick = backFromWorkspace;

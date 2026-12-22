@@ -169,7 +169,8 @@ function moveBlock(id, delta) {
 function addLooseBlock(block) {
   const view = canvasView();
   const x = view.x + 24;
-  const width = block.type === 'linear' || blockCatalog[block.type].params?.some(p => p.type === 'dimensions') ? 520 : 425;
+  const width = block.type === 'linear' || blockCatalog[block.type].category === 'convolution' ||
+    blockCatalog[block.type].params?.some(p => p.type === 'dimensions') ? 520 : 425;
   let y = view.y + 48;
   const occupied = $$('#networkColumn > .stack').map((el, i) => ({
     x: state.stacks[i].x, y: state.stacks[i].y, w: el.offsetWidth, h: el.offsetHeight

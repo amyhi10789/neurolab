@@ -150,6 +150,12 @@ def send_action(send_mail, address, subject, body, url):
             links[key]['sent'] = True
 
 
+def check_personal_email(address, details):
+    guardian = details.get('guardian')
+    if guardian and address.strip().casefold() == guardian.strip().casefold():
+        raise HTTPException(400, 'Use your own email address. It must be different from your parent or guardian’s email.')
+
+
 @registry.cloud_operation
 def edit_profile(data, origin, send_mail, validate_address, limit_delivery):
     user = current_user(data, recent=True)
@@ -187,6 +193,7 @@ def edit_profile(data, origin, send_mail, validate_address, limit_delivery):
         if status['family'] and not status['ready']:
             raise HTTPException(403, 'You can add a personal email when you turn 13.')
         validate_address(dest)
+        check_personal_email(dest, previous)
         limit_delivery(dest)
         url = issue(origin, 'email', uid, original=user.email, email=dest)
         send_action(send_mail, dest, 'Verify your NeuroLab email',
@@ -311,6 +318,7 @@ def update_contact(item):
     elif item['action'] == 'email':
         if user.email not in (item['original'], item['email']) or (status['family'] and not status['ready']):
             raise HTTPException(410, EXPIRED)
+        check_personal_email(item['email'], previous)
         auth.update_user(uid, email=item['email'], email_verified=True, app=registry.app)
         if previous.get('guardian'):
             batch = db.batch()

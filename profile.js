@@ -68,7 +68,7 @@ function initProfileSettings(getConnection) {
       profile.ready ? 'Your personal email' : 'Email';
     $('#settingsHint').textContent = profile.missingGuardian
       ? 'Ask your guardian to verify this inbox and your birthday.'
-      : profile.ready ? 'Verify your personal email to take over password recovery from your guardian.'
+      : profile.ready ? 'Use your own email for password resets. It must be different from your parent or guardian’s email.'
       : profile.family ? 'Your guardian receives password resets and approves birthday changes.'
       : 'If you change your email, we’ll send a link to verify it.';
   }

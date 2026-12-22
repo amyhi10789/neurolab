@@ -146,6 +146,23 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(self.action(self.send.call_args.args[-1].split('\n\n')[1]).json()['done'])
         self.ref.update.assert_called_once_with({'birthday':details(14)['birthday']})
 
+    def test_personal_email_must_differ_from_guardian(self):
+        self.claims.return_value['uid'] = 'two'
+        for address in (self.guardian, '  GUARDIAN@Example.org  '):
+            result = self.post('edit', token='user', email=address, **details(13))
+            self.assertEqual(result.status_code, 400)
+            self.assertIn('different', result.json()['detail'])
+        self.send.assert_not_called()
+        self.ref.set.assert_not_called()
+        self.update.assert_not_called()
+
+    def test_existing_link_cannot_switch_to_guardian_email(self):
+        url = profiles.issue('http://localhost', 'email', 'two',
+                             original=self.people['two'].email, email=self.guardian.upper())
+        self.assertEqual(self.action(url).status_code, 400)
+        self.update.assert_not_called()
+        self.db.batch.return_value.commit.assert_not_called()
+
     def test_email_must_be_verified_before_recovery_switches(self):
         self.claims.return_value['uid']='two'
         self.assertTrue(self.post('profile',token='sample').json()['ready'])

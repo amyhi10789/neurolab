@@ -15,10 +15,10 @@ test('controls wired before account startup exist in the real page', () => {
   }
 });
 
-async function fixture({hash='', search='', configured=true, restored=false, approved=false, storage=new Map()}={}) {
+async function fixture({hash='', search='', configured=true, restored=false, approved=false, storage=new Map(), withSettings=false}={}) {
   const events = {}, nodes = {}, requests = [];
   const $ = id => nodes[id] ??= {
-    value: '', classList: {add(){}, remove(){}}, focus(){}, reset(){},
+    value: '', classList: {add(){}, remove(){}, toggle(){}}, focus(){}, reset(){},
     setAttribute(name,value){ this[name]=value; }, removeAttribute(name){ delete this[name]; },
     showModal(){ this.open = true; }, close(){ this.open = false; },
     addEventListener(type, fn){ events[id + type] = fn; }
@@ -39,6 +39,8 @@ async function fixture({hash='', search='', configured=true, restored=false, app
     async sendPasswordResetEmail(){events.reset=true;}
   };
   $('#accountPage').hidden = true;
+  $('#settingsPage').hidden = true;
+  $('#settingsForm').elements = $('#accountForm').elements;
   const location = {hash,pathname:'/',search,reload(){events.logout=true;}};
   const entries=[{hash,state:null}];
   let cursor=0;
@@ -60,6 +62,7 @@ async function fixture({hash='', search='', configured=true, restored=false, app
     fakeAuth:async()=>({sdk,auth}), API:'http://localhost',
     initProfileSettings:()=>({refresh(){},hide(){},open(){}}),
     fakeSignup:async(action,data)=>{
+      if(action==='profile')return {firstName:'Test',lastName:'Learner',email:user.email};
       (events.mail??=[]).push({action,data});
       if(action==='recover'){events.reset=data.email;return {requested:true};}
       if(action==='username') {
@@ -103,12 +106,31 @@ async function fixture({hash='', search='', configured=true, restored=false, app
     '\n');
   run('const realSignupRequest=signupRequest; signupRequest=fakeSignup');
   if(configured) run('connectAuth=fakeAuth');
+  if(withSettings) run(read('profile.js'));
   await run('initAccounts()');
   const submit = () => events['#accountFormsubmit']({preventDefault(){}});
   events.accountButtonclick=()=>navigate('#/login');
   events['.join-buttonclick']=()=>navigate('#/join');
   return {run,$,requests,submit,events,navigate};
 }
+
+test('settings replaces the My Projects dialog on click and browser Forward', async()=>{
+  const {run,$,events}=await fixture({restored:true,withSettings:true});
+  run('showProjects()');
+  assert.equal($('#projectsPage').open,true);
+  await events['.settings-buttonclick']();
+  assert.equal($('#projectsPage').open,false);
+  assert.equal($('#settingsPage').hidden,false);
+  assert.equal($('#savedFirst').textContent,'Test');
+  $('#settingsBack').onclick();
+  assert.equal(run('location.hash'),'#/projects');
+  assert.equal($('#settingsPage').hidden,true);
+  assert.equal($('#projectsPage').open,true);
+  run('history.forward()');
+  assert.equal(run('location.hash'),'#/settings');
+  assert.equal($('#projectsPage').open,false);
+  assert.equal($('#settingsPage').hidden,false);
+});
 
 test('guest save prompt stays over the editor without adding a navigation step', async()=>{
   const {run,$,events}=await fixture();

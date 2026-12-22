@@ -108,6 +108,9 @@ function initProfileSettings(getConnection) {
 
   async function open(focusEmail = false) {
     if (!account || !page.hidden) return;
+    // A modal projects list would keep the settings page behind it and inert.
+    const projectsPage = $('#projectsPage');
+    if (projectsPage.open) projectsPage.close();
     visitPage('#/settings');
     document.title = 'Account settings | NeuroLab';
     page.hidden = false;

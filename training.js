@@ -67,6 +67,7 @@ function countParameters() {
 }
 
 function updateSummary() {
+  refreshCode();
   const count = modelLayers().length;
   const layers = `${count} ${count === 1 ? 'layer' : 'layers'}`;
   const parameters = countParameters();
@@ -201,6 +202,7 @@ function bindTraining() {
     if (!palette) pushHistory();
     else if (trainingSettings() === state.defaults) resetResults();
     settings[key] = field.type === 'number' ? field.valueAsNumber : field.value;
+    refreshCode();
     showSetupHint();
     saveProject();
   }
@@ -221,13 +223,17 @@ function say(message) {
 }
 
 function trainingIssue() {
+  if (state.stacks.some(({blocks}) => blocks.some((block, i) =>
+    block.type === 'control' && i > 0 && isLayer(blocks[i - 1])))) {
+    return 'Move the orange block right under “when Train clicked” so all your layers fit inside it.';
+  }
   const events = state.stacks.flatMap(stack => stack.blocks).filter(block => block.type === 'train');
   if (!events.length) return 'Start with “when Train clicked” from Events at the top of your stack.';
   if (events.length > 1) return 'I found multiple Train events. Keep one to run this model.';
   if (state.stacks.length !== 1) return 'Snap all your blocks under the Train event to make one stack.';
   if (state.stacks[0].blocks[0].type !== 'train') return 'Move “when Train clicked” to the top of your stack.';
   const controls = state.stacks[0].blocks.filter(block => block.type === 'control');
-  if (controls.length !== 1 || controls[0] !== state.stacks[0].blocks[1]) {
+  if (controls.length !== 1) {
     return 'Snap one orange “Train model on” block directly under the Train event.';
   }
   if (!findDataset(controls[0].dataset)) return 'Drag a block from Datasets into the blank slot on the orange block.';
@@ -313,7 +319,11 @@ function failTraining(message) {
 function showEpoch(event) {
   state.chart.loss.push(event.val_loss);
   state.chart.metric.push(event.val_metric);
-  drawChart($('#chartMetric').value);
+  // A network read may contain many rounds. Paint only once per screen refresh.
+  if (!state.chartFrame) state.chartFrame = requestAnimationFrame(() => {
+    state.chartFrame = null;
+    if (state.chart.loss.length) drawChart($('#chartMetric').value);
+  });
   $('#primaryMetric').textContent = state.task === 'regression'
     ? event.val_metric.toFixed(2) : `${Math.round(event.val_metric * 100)}%`;
   $('#lossMetric').textContent = event.val_loss.toFixed(3);
@@ -372,15 +382,16 @@ function formatTime(seconds) {
 // Progress comes from the server: "progress" events carry the batch inside the current epoch,
 // "epoch" events mark a finished epoch. The time left is a simple estimate from the pace so far.
 function showProgress(event) {
-  const inEpoch = event.type === 'progress' ? event.batch / event.batches : 1;
+  const inEpoch = event.type === 'progress' ? (event.fraction ?? event.batch / event.batches) : 1;
   const fraction = Math.min(1, (event.epoch - 1 + inEpoch) / event.epochs);
   const elapsed = (performance.now() - state.trainStart) / 1000;
   const left = fraction > 0.03 && elapsed > 2 ? elapsed / fraction - elapsed : null;
-  const percent = Math.round(fraction * 100);
-  $('#progressFill').style.width = `${percent}%`;
+  const percent = Math.floor(fraction * 100);
+  $('#progressBar').classList.remove('preparing');
+  $('#progressFill').style.width = `${fraction * 100}%`;
   $('#progressBar').setAttribute('aria-valuenow', percent);
   if (state.stopping) return;
-  $('#progressText').textContent = `Epoch ${event.epoch} of ${event.epochs} · ${percent}%` +
+  $('#progressText').textContent = `${event.phase === 'Scoring' ? 'Scoring · ' : ''}Round ${event.epoch} of ${event.epochs} · ${percent}%` +
     (left === null ? '' : ` · about ${formatTime(left)} left`);
 }
 
@@ -417,28 +428,32 @@ async function trainModel() {
   state.abort = {abort() { controller.abort(); if (state.streaming) sendStop(trainId); }};
   state.training = true;
   $('#progressFill').style.width = '0%';
-  $('#progressText').textContent = 'Checking your layers…';
+  $('#progressBar').removeAttribute('aria-valuenow');
+  $('#progressBar').classList.add('preparing');
+  let phase = 'Connecting to the training server';
+  const started = performance.now();
+  function showPhase() {
+    if (!phase || state.stopping || state.trainId !== trainId || !state.training) return;
+    const seconds = Math.floor((performance.now() - started) / 1000);
+    $('#progressText').textContent = phase + '…' + (seconds ? ' ' + seconds + ' s' : '');
+  }
+  showPhase();
+  const clock = setInterval(showPhase, 1000);
   updateTrainButtons();
-  say('Checking that your layers fit the data…');
+  say('Getting ready to train…');
   $('#runStatus').className = 'status-chip training';
-  $('#runStatus').innerHTML = '<span></span> Checking';
+  $('#runStatus').innerHTML = '<span></span> Preparing';
   try {
-    const check = await checkShapes(controller.signal);
-    if (!check.ok) throw new BackendError(check.message);
-
-    say('Training model…');
-    state.trainStart = performance.now();
-    $('#progressText').textContent = 'Starting…';
-    $('#runStatus').innerHTML = '<span></span> Training';
-    $('#chartPlaceholder').style.display = 'none';
-    $('#resultsChart').style.display = 'block';
-    state.streaming = true;
+    // /train checks shapes before loading data. Avoid building a second model here.
     const response = await postJSON('/train', {...modelJSON(), train_id: trainId}, controller.signal);
+    if (controller.signal.aborted) return;
+    state.streaming = true;
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '', finished = false;
     for (;;) {
       const {done, value} = await reader.read();
+      if (controller.signal.aborted) return;
       if (done) break;
       buffer += decoder.decode(value, {stream: true});
       let end;
@@ -447,6 +462,20 @@ async function trainModel() {
         buffer = buffer.slice(end + 1);
         if (!text) continue;
         const event = JSON.parse(text);
+        if (event.type === 'starting' || event.type === 'phase') {
+          phase = event.message || 'Loading PyTorch';
+          showPhase();
+          continue;
+        }
+        if (phase && (event.type === 'progress' || event.type === 'epoch')) {
+          phase = '';
+          clearInterval(clock);
+          state.trainStart = performance.now();
+          if (!state.stopping) say('Training model…');
+          $('#runStatus').innerHTML = '<span></span> Training';
+          $('#chartPlaceholder').style.display = 'none';
+          $('#resultsChart').style.display = 'block';
+        }
         if (event.type === 'epoch') showEpoch(event);
         else if (event.type === 'progress') showProgress(event);
         else if (event.type === 'error') throw new BackendError(event.message);
@@ -455,9 +484,11 @@ async function trainModel() {
     }
     if (!finished) throw new BackendError('Training stopped before it finished. Try again.');
   } catch (error) {
-    if (error.name === 'AbortError') return;      // the student edited their blocks mid-run
+    if (controller.signal.aborted || error.name === 'AbortError') return;
     failTraining(error instanceof BackendError ? error.message
       : `I can't reach the training server at ${API}. Is it running?`);
+  } finally {
+    clearInterval(clock);
   }
 }
 

@@ -23,6 +23,10 @@ class HostedTests(unittest.TestCase):
             headers={'api-key': 'fake'}, timeout=12, allow_redirects=False,
             json={'sender': {'name': 'NeuroLab', 'email': 'sender@example.org'},
                   'to': [{'email': 'parent@example.org'}], 'subject': 'Approve', 'textContent': 'Link'})
+        button = '<a href="https://example.org/?account=reset#sample">Reset password</a>'
+        server.send_mail('parent@example.org', 'Reset', 'Link', html_body=button)
+        self.assertEqual(post.call_args.kwargs['json']['htmlContent'], button)
+        self.assertEqual(post.call_args.kwargs['json']['textContent'], 'Link')
         post.return_value.status_code = 401
         with self.assertRaises(server.HTTPException) as failure:
             server.send_mail('parent@example.org', 'Approve', 'Link')

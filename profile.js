@@ -181,7 +181,9 @@ function initProfileSettings(getConnection) {
 function initAccountAction() {
   const token = location.hash.slice(1);
   const action = new URLSearchParams(location.search).get('account');
-  history.replaceState(null, '', location.pathname);
+  // Remove the private fragment but keep the action page distinct. A hash-only
+  // link would leave the reset form open because this page has no app router.
+  history.replaceState(null, '', location.pathname + location.search);
   const form = $('#actionForm'), submit = $('#actionSubmit'), error = $('#actionError');
   const fields = $('#newPasswordFields'), title = $('#actionTitle'), note = $('#actionNote');
   const actions = {

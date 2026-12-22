@@ -18,7 +18,7 @@ function fixture() {
   const context = vm.createContext({
     $, $$: () => [$('#settingsButton')], URLSearchParams, document:{},
     location:{pathname:'/',search:'?account=reset',hash:'#'+'a'.repeat(43)},
-    visitPage(){},history:{replaceState(){}}, window:{addEventListener(name,fn){events[name]=fn;}},
+    visitPage(){},history:{replaceState(_,title,path){this.path=path;}}, window:{addEventListener(name,fn){events[name]=fn;}},
     setTimeout(){}, clearTimeout(){}, ageOnDate:()=>13,accountMessage:e=>e.message,
     account:{getIdToken:async fresh=>fresh?'recent':'session', email:'sample@example.org'},
     signupRequest:async(action,data)=>{
@@ -88,6 +88,7 @@ test('opening a reset link does nothing until both passwords match',async()=>{
   assert.equal(calls.length,1);
   assert.equal(calls[0].data.action,'reset');
   assert.equal($('#actionHome').href,'/#/login');
+  assert.equal(run('history.path'), '/?account=reset');
 });
 
 test('guardian setup banner clears during confirmation and stays off after approval',async()=>{

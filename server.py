@@ -10,7 +10,7 @@ import time
 from email.message import EmailMessage
 from threading import RLock
 import secrets
-from fastapi import BackgroundTasks, Request
+from fastapi import Request
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -72,19 +72,25 @@ def line(payload):
 @app.post('/train')
 def train(request: TrainRequest):
     """Streams newline-delimited JSON: one {"type":"epoch"} per epoch, then {"type":"done"}."""
-    # Keep the training libraries out of account-only sessions on small hosts.
-    import trainer
-    from builder import ModelError
     spec = request.model_dump()
     stop = threading.Event()
     token = request.train_id if request.train_id and TRAIN_ID.fullmatch(request.train_id) else None
     if token:
         STOPS[token] = stop
 
+    def training_events():
+        # Import on the worker after sending the first status to the browser.
+        import trainer
+        from builder import ModelError
+        try:
+            yield from trainer.train(spec, stop=stop)
+        except (ModelError, ValueError, FileNotFoundError) as error:
+            yield {'type': 'error', 'message': str(error)}
+
     async def stream():
         # The training loop runs in a worker thread, one event at a time. If the browser goes away
         # (tab closed, blocks edited), this generator is cancelled and the finally block stops the loop.
-        events = trainer.train(spec, stop=stop)
+        events = training_events()
         try:
             yield line({'type': 'starting'})
             while True:
@@ -98,15 +104,16 @@ def train(request: TrainRequest):
                         RUNS.popitem(last=False)
                     event['run_id'] = run_id
                 yield line(event)
-        except (ModelError, ValueError, FileNotFoundError) as error:
-            yield line({'type': 'error', 'message': str(error)})
         except Exception as error:  # dataset download failures, etc.
             yield line({'type': 'error', 'message': f'Training failed: {error}'})
         finally:
             stop.set()
             STOPS.pop(token, None)
 
-    return StreamingResponse(stream(), media_type='application/x-ndjson')
+    return StreamingResponse(stream(), media_type='application/x-ndjson', headers={
+        'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no',
+        'X-Content-Type-Options': 'nosniff',
+    })
 
 
 class StopRequest(BaseModel):
@@ -189,7 +196,7 @@ def mail_configured():
         os.environ.get('BREVO_API_KEY') or all(os.environ.get(key) for key in MAIL_KEYS)))
 
 
-def send_mail(address, subject, body):
+def send_mail(address, subject, body, *, html_body=None):
     if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     if os.environ.get('BREVO_API_KEY'):
@@ -198,7 +205,8 @@ def send_mail(address, subject, body):
                 'https://api.brevo.com/v3/smtp/email',
                 headers={'api-key': os.environ['BREVO_API_KEY']},
                 json={'sender': {'email': os.environ['NEUROLAB_MAIL_FROM'], 'name': 'NeuroLab'},
-                      'to': [{'email': address}], 'subject': subject, 'textContent': body},
+                      'to': [{'email': address}], 'subject': subject, 'textContent': body,
+                      **({'htmlContent': html_body} if html_body else {})},
                 timeout=12, allow_redirects=False)
             if response.status_code == 201:
                 return
@@ -212,6 +220,8 @@ def send_mail(address, subject, body):
         message['To'] = address
         message['Subject'] = subject
         message.set_content(body)
+        if html_body:
+            message.add_alternative(html_body, subtype='html')
         with smtplib.SMTP_SSL(host, 465, timeout=12, context=ssl.create_default_context()) as mail:
             mail.login(user, password)
             mail.send_message(message)
@@ -554,14 +564,15 @@ def edit_profile(data: profiles.Edit, request: Request):
 
 
 @app.post('/signup/recover')
-def reset_request(data: profiles.Recovery, request: Request, background: BackgroundTasks):
+def reset_request(data: profiles.Recovery, request: Request):
     address = data.email.strip()
     validate_address(address)
     limit_attempts(request)
     if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     limit_delivery(address)
-    background.add_task(profiles.deliver_resets, address, site_origin(request), send_mail)
+    # Wait for the mail provider so a rejected request can be retried.
+    profiles.deliver_resets(address, site_origin(request), send_mail)
     return {'requested': True}
 
 

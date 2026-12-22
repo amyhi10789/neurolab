@@ -1,6 +1,7 @@
 """Private account details and short-lived links for the single-process local server."""
 from datetime import date
 from hashlib import sha256
+from html import escape
 import logging
 import secrets
 from threading import RLock
@@ -124,14 +125,14 @@ def digest(token):
     return sha256(token.encode()).hexdigest()
 
 
-def issue(origin, action, uid, **data):
+def issue(origin, action, uid, *, sending=False, **data):
     token = secrets.token_urlsafe(32)
     with link_lock:
         now = time.monotonic()
         for key, item in list(links.items()):
-            if item['expires'] <= now or (item['uid'] == uid and item['action'] == action):
+            if item['expires'] <= now or (not sending and item['uid'] == uid and item['action'] == action):
                 links.pop(key)
-        links[digest(token)] = dict(action=action, uid=uid, expires=now + 1800, **data)
+        links[digest(token)] = dict(action=action, uid=uid, expires=now + 1800, sending=sending, **data)
     return f'{origin}/?account={action}#{token}'
 
 
@@ -225,24 +226,49 @@ def recovery_matches(uid, address):
 
 def deliver_resets(address, origin, send_mail):
     # The public response is the same regardless of which accounts exist.
+    pending = set()
     try:
         accounts = set(read(registry.guardian_ref(database(), address)).get('children', []))
         try:
             accounts.add(auth.get_user_by_email(address, app=registry.app).uid)
         except auth.UserNotFoundError:
             pass
-        choices = []
+        choices, buttons = [], []
         for uid in sorted(accounts):
             name = recovery_matches(uid, address)
             if name:
-                url = issue(origin, 'reset', uid, address=address)
+                url = issue(origin, 'reset', uid, sending=True, address=address)
+                pending.add(digest(url.split('#')[-1]))
                 choices.append(f'Reset password for @{name}\n{url}')
+                buttons.append(
+                    f'<p><a href="{escape(url)}" style="display:inline-block;padding:14px 20px;'
+                    'background:#7052a6;color:white;border-radius:12px;font-weight:bold;'
+                    f'text-decoration:none">Reset password for @{escape(name)}</a></p>')
         if choices:
+            intro = 'Open the link for your username to choose a new password.'
+            note = 'Use the link within 30 minutes. Never share it. If you did not request a reset, ignore this message.'
             send_mail(address, 'Reset your NeuroLab password',
-                      'Choose the account that needs a new password.\n\n' + '\n\n'.join(choices) +
-                      '\n\nThese private links expire in 30 minutes. Ignore this email if you did not request a reset.')
+                      intro + '\n\n' + '\n\n'.join(choices) + '\n\n' + note,
+                      html_body='<div style="font:16px/1.5 Arial,sans-serif;color:#382f47">'
+                      f'<h2>Reset your NeuroLab password</h2><p>{intro}</p>'
+                      + ''.join(buttons) + f'<p>{note}</p></div>')
+            # Only replace the previous link once the provider accepts its replacement.
+            # A password change during delivery removes pending links too.
+            with link_lock:
+                for key in pending:
+                    item = links.get(key)
+                    if not item:
+                        continue
+                    for other, entry in list(links.items()):
+                        if entry['uid'] == item['uid'] and entry['action'] == 'reset' and not entry['sending']:
+                            links.pop(other)
+                    item['sending'] = False
     except Exception as error:
+        with link_lock:
+            for key in pending:
+                links.pop(key, None)
         logging.getLogger('uvicorn.error').error('Password reset delivery failed: %s', type(error).__name__)
+        raise HTTPException(503, 'We couldn’t send a reset email. Wait a minute and try again.') from None
 
 
 @firestore.transactional
@@ -302,7 +328,7 @@ def complete(data):
         raise HTTPException(400, 'Use a password with 12 to 128 characters.')
     with link_lock:
         item = links.get(key)
-        if not item or item['expires'] <= time.monotonic() or item['action'] != data.action:
+        if not item or item.get('sending') or item['expires'] <= time.monotonic() or item['action'] != data.action:
             raise HTTPException(410, EXPIRED)
         if data.action == 'reset':
             update_password(item, password)

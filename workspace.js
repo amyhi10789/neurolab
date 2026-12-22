@@ -193,16 +193,16 @@ function snapTargets(source, moving) {
     const stack = state.stacks[i];
     const length = stack === source?.stack ? source.index : stack.blocks.length;
     if (!length) return;
+    // One flat-bottomed control per stack. A dragged suffix no longer belongs to its source.
+    if (wraps && stack.blocks.slice(0, length).some(block => block.type === 'control')) return;
     const first = stack.blocks[0];
-    if (isLayer(first) || (first.type === 'control' && moving.length === 1 && moving[0].type === 'train')) {
+    if (isLayer(first) || first.type === 'control') {
       targets.push({ stack, index: 0, x: stack.x - (wraps ? CONTROL_INDENT : 0), y: stack.y, element });
     }
     if (moving[0].type === 'train') return;
     for (let index = 1; index <= length; index++) {
       const piece = element.children[index - 1];
       const previous = stack.blocks[index - 1];
-      if (index < length && stack.blocks[index].type === 'control') continue;
-      if (wraps && previous.type !== 'train') continue;
       const inset = previous.type === 'control' ? CONTROL_INDENT : piece.offsetLeft;
       targets.push({ stack, index, x: stack.x + inset, y: stack.y + piece.offsetTop + piece.offsetHeight - JOIN, element });
     }

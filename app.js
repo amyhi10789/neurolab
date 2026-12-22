@@ -614,7 +614,7 @@ function bindEvents() {
   });
   $('#closeLibraryButton').addEventListener('click', () => $('#blockLibrary').classList.remove('open'));
   document.addEventListener('keydown', event => {
-    if ($('dialog[open]') || !$('#accountPage').hidden) return;
+    if ($('dialog[open]') || !$('#accountPage').hidden || !$('#settingsPage').hidden) return;
     if (event.key === 'Escape') {
       toggleLab(false);
       $('.layer-menu:not([hidden])')?.parentElement.focus();

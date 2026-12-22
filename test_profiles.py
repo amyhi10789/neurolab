@@ -140,6 +140,21 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(self.post('profile',token='user').json()['missingGuardian'])
         response = self.post('edit',token='user',email=self.guardian,**details(12))
         self.assertEqual(response.status_code,200)
+        pending = self.post('profile', token='user').json()
+        self.assertTrue(pending['guardianPending'])
+        self.assertEqual(pending['guardianHint'], 'g***@example.org')
+        self.assertEqual(pending['firstName'], 'Test')
+        self.assertNotIn(self.guardian, str(pending))
+        self.assertNotIn('guardian', self.data['one'])
         self.db.batch.return_value.commit.assert_not_called()
         self.assertEqual(self.action(self.send.call_args.args[-1].split('\n\n')[1]).status_code,200)
         self.db.batch.return_value.commit.assert_called_once()
+
+    def test_pending_guardian_link_expiry_restores_setup(self):
+        self.data['one'] = {}
+        self.post('edit', token='user', email=self.guardian, **details(12))
+        next(iter(profiles.links.values()))['expires'] = 0
+        profile = self.post('profile', token='user').json()
+        self.assertTrue(profile['missingGuardian'])
+        self.assertFalse(profile.get('guardianPending'))
+        self.assertNotIn('guardianHint', profile)

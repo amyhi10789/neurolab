@@ -58,7 +58,7 @@ async function fixture({hash='', search='', configured=true, restored=false, app
   }
   const context = vm.createContext({
     fakeAuth:async()=>({sdk,auth}), API:'http://localhost',
-    initProfileSettings:()=>({refresh(){}}),
+    initProfileSettings:()=>({refresh(){},hide(){},open(){}}),
     fakeSignup:async(action,data)=>{
       (events.mail??=[]).push({action,data});
       if(action==='recover'){events.reset=data.email;return {requested:true};}

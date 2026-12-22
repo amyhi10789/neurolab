@@ -94,7 +94,24 @@ def describe(user, details):
 @registry.cloud_operation
 def get_profile(session):
     user = current_user(session)
-    return describe(user, details_for(user.uid))
+    details = details_for(user.uid)
+    profile = describe(user, details)
+    guardian = details.get('guardian')
+    with link_lock:
+        for item in links.values():
+            if item['uid'] != user.uid or item['expires'] <= time.monotonic():
+                continue
+            if item['action'] == 'guardian' and profile['missingGuardian'] and item.get('sent'):
+                guardian = item['guardian']
+                profile.update(item['details'], guardianPending=True)
+            elif item['action'] == 'email' and item.get('sent'):
+                profile['pendingEmail'] = item['email']
+            elif item['action'] == 'birthday' and item.get('sent'):
+                profile['pendingBirthday'] = item['birthday']
+    if guardian:
+        local, _, domain = guardian.partition('@')
+        profile['guardianHint'] = local[:1] + '***@' + domain
+    return profile
 
 
 # Only the emailed fragment contains the raw token. Looking at the page can't use it.
@@ -119,8 +136,17 @@ def issue(origin, action, uid, **data):
 
 
 def send_action(send_mail, address, subject, body, url):
-    send_mail(address, subject, f'{body}\n\n{url}\n\nThis private link expires in 30 minutes. '
-              'If you did not request this change, ignore this message.')
+    key = digest(url.split('#')[-1])
+    try:
+        send_mail(address, subject, f'{body}\n\n{url}\n\nThis private link expires in 30 minutes. '
+                  'If you did not request this change, ignore this message.')
+    except Exception:
+        with link_lock:
+            links.pop(key, None)
+        raise
+    with link_lock:
+        if key in links:
+            links[key]['sent'] = True
 
 
 @registry.cloud_operation

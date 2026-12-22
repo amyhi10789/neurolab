@@ -212,6 +212,8 @@ async function initAccounts() {
     }
     if (leave.open) leave.close();
     if ($('#projectDialog').open) $('#projectDialog').close();
+    if (location.hash === '#/settings' && account) return settings.open();
+    settings.hide();
     let action = routes[location.hash];
     if (!action) {
       leaveAccountPage();
@@ -598,7 +600,8 @@ async function initAccounts() {
     showToast(accountMessage(err));
   } finally {
     connecting = null;
-    if (initialLabRoute && !routes[location.hash]) restoreLabPage(location.hash);
+    if (location.hash === '#/settings') readRoute();
+    else if (initialLabRoute && !routes[location.hash]) restoreLabPage(location.hash);
   }
 }
 

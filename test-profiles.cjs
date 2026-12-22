@@ -7,7 +7,7 @@ const script = fs.readFileSync(__dirname + '/profile.js', 'utf8');
 function fixture() {
   const nodes = {}, events = {}, calls = [];
   const $ = id => nodes[id] ??= {
-    value:'', classList:{toggle(){}}, focus(){}, reset(){},
+    hidden:true, value:'', classList:{toggle(){}}, focus(){}, reset(){},
     showModal(){this.open=true;}, close(){this.open=false;events[id+'close']?.();},
     addEventListener(name, fn){events[id+name]=fn;}
   };
@@ -18,7 +18,7 @@ function fixture() {
   const context = vm.createContext({
     $, $$: () => [$('#settingsButton')], URLSearchParams, document:{},
     location:{pathname:'/',search:'?account=reset',hash:'#'+'a'.repeat(43)},
-    history:{replaceState(){}}, window:{addEventListener(name,fn){events[name]=fn;}},
+    visitPage(){},history:{replaceState(){}}, window:{addEventListener(name,fn){events[name]=fn;}},
     setTimeout(){}, clearTimeout(){}, ageOnDate:()=>13,accountMessage:e=>e.message,
     account:{getIdToken:async fresh=>fresh?'recent':'session', email:'sample@example.org'},
     signupRequest:async(action,data)=>{
@@ -37,12 +37,15 @@ test('the age banner stays until verification and a child cannot edit the recove
   const settings=run('initProfileSettings(()=>({sdk}))');
   await settings.refresh();
   assert.equal($('#emailBanner').hidden,true);
-  await $('#bannerAction').onclick();
+  await settings.open();
+  assert.equal($('#savedFirst').textContent,'Test');
+  assert.equal($('#settingsForm').hidden,true);
+  $('#editDetails').onclick();
   assert.equal($('email').disabled,true);
   profile.ready=true;
   await settings.refresh();
   assert.equal($('#emailBanner').hidden,false);
-  $('#settingsDialog').close();
+  settings.hide();
   await settings.refresh();
   assert.equal($('#emailBanner').hidden,false);
   await $('#bannerAction').onclick();
@@ -59,6 +62,7 @@ test('profile edit reauthenticates and submits a fresh token without sending the
   profile.family=false;
   run('initProfileSettings(()=>({sdk}))');
   await events['#settingsButtonclick']();
+  $('#editDetails').onclick();
   $('first').value='Sam';
   $('password').value='sample password';
   await events['#settingsFormsubmit']({preventDefault(){}});
@@ -84,4 +88,22 @@ test('opening a reset link does nothing until both passwords match',async()=>{
   assert.equal(calls.length,1);
   assert.equal(calls[0].data.action,'reset');
   assert.equal($('#actionHome').href,'/#/login');
+});
+
+test('guardian setup banner clears during confirmation and stays off after approval',async()=>{
+  const {run,profile,$}=fixture();
+  const settings=run('initProfileSettings(()=>({sdk}))');
+  profile.missingGuardian=true;
+  await settings.refresh();
+  assert.equal($('#emailBanner').hidden,false);
+  profile.guardianPending=true;
+  profile.guardianHint='g***@example.org';
+  await settings.open();
+  assert.equal($('#emailBanner').hidden,true);
+  assert.match($('#profileNote').textContent,/Waiting/);
+  assert.equal($('#savedContact').textContent,profile.guardianHint);
+  profile.missingGuardian=profile.guardianPending=false;
+  await settings.refresh();
+  assert.equal($('#emailBanner').hidden,true);
+  assert.doesNotMatch($('#profileNote').textContent,/Waiting/);
 });

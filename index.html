@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=modesProfiles1" />
+  <link rel="stylesheet" href="styles.css?v=settings2" />
   <meta name="referrer" content="no-referrer" />
   <link rel="icon" href="brain.svg" />
 </head>
@@ -16,13 +16,25 @@
     <span id="bannerText"></span>
     <button type="button" id="bannerAction">Add my email</button>
   </aside>
-  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
-    <form id="settingsForm" class="profile-form">
-      <header>
-        <h2 id="settingsTitle">Account settings</h2>
-        <button type="button" id="settingsClose" aria-label="Close settings">×</button>
-      </header>
+  <main id="settingsPage" aria-labelledby="settingsTitle" hidden>
+    <button type="button" class="ghost-button" id="settingsBack">← Back</button>
+    <section class="settings-content">
+      <div class="brand"><img src="brain.svg" alt="">NeuroLab</div>
+      <h1 id="settingsTitle" tabindex="-1">Account settings</h1>
       <p id="settingsUser"></p>
+      <div class="settings-card">
+      <div id="settingsOverview" hidden>
+        <dl>
+          <div><dt>First name</dt><dd id="savedFirst"></dd></div>
+          <div><dt>Last name</dt><dd id="savedLast"></dd></div>
+          <div><dt>Birthday</dt><dd id="savedBirthday"></dd></div>
+          <div><dt>Age</dt><dd id="savedAge"></dd></div>
+          <div><dt id="savedContactLabel">Email</dt><dd id="savedContact"></dd></div>
+        </dl>
+        <p id="profileNote"></p>
+        <button class="primary-action" id="editDetails" type="button">Edit details</button>
+      </div>
+      <form id="settingsForm" class="profile-form" hidden>
       <fieldset id="settingsFields" disabled>
         <div class="name-pair">
           <label>First name<input name="firstName" autocomplete="given-name" maxlength="60" required></label>
@@ -39,10 +51,13 @@
           <input name="password" type="password" autocomplete="current-password" maxlength="128" required>
         </label>
       </fieldset>
-      <p id="settingsStatus" role="status"></p>
       <button class="primary-action" id="saveSettings" type="submit" disabled>Save changes</button>
-    </form>
-  </dialog>
+      <button type="button" class="ghost-button" id="cancelDetails">Cancel</button>
+      </form>
+      <p id="settingsStatus" role="status"></p>
+      </div>
+    </section>
+  </main>
   <main id="actionPage" hidden>
     <form class="profile-form" id="actionForm">
       <div class="brand"><img src="brain.svg" alt="">NeuroLab</div>
@@ -333,7 +348,7 @@
         </svg>
         My projects
       </button>
-      <button type="button" class="settings-button" aria-controls="settingsDialog">
+      <button type="button" class="settings-button" aria-controls="settingsPage">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
         Account settings
       </button>
@@ -498,9 +513,9 @@
   <script src="projects.js?v=usernames1"></script>
   <script src="training.js?v=modesProfiles1"></script>
   <script src="firebase-config.js?v=cloud1"></script>
-  <script src="profile.js?v=profiles1"></script>
-  <script src="accounts.js?v=profiles1"></script>
-  <script src="app.js?v=modesProfiles1"></script>
+  <script src="profile.js?v=settings2"></script>
+  <script src="accounts.js?v=settings2"></script>
+  <script src="app.js?v=settings2"></script>
 </body>
 
 </html>

@@ -1,6 +1,6 @@
 // Account data stays on the server. The banner always reflects the last verified contact.
 function initProfileSettings(getConnection) {
-  const dialog = $('#settingsDialog'), form = $('#settingsForm');
+  const page = $('#settingsPage'), overview = $('#settingsOverview'), form = $('#settingsForm');
   const fields = $('#settingsFields'), save = $('#saveSettings'), status = $('#settingsStatus');
   const banner = $('#emailBanner');
   const { firstName, lastName, birthday, email, password } = form.elements;
@@ -21,7 +21,8 @@ function initProfileSettings(getConnection) {
     const profile = await signupRequest('profile', { token: await user.getIdToken() });
     if (user !== account) return;
     current = profile;
-    banner.hidden = !profile.ready && !profile.missingGuardian;
+    banner.hidden = !!profile.guardianPending || (!profile.ready && !profile.missingGuardian);
+    if (!page.hidden && form.hidden) summarize(profile);
     $('#bannerAction').hidden = false;
     $('#bannerText').textContent = profile.missingGuardian
       ? 'Add a parent or guardian email for password resets.'
@@ -32,7 +33,7 @@ function initProfileSettings(getConnection) {
     if (profile.family) {
       const next = new Date();
       next.setHours(24, 0, 5, 0);
-      timer = setTimeout(refresh, next.getTime() - Date.now());
+      timer = setTimeout(refresh, Math.min(next.getTime() - Date.now(), profile.missingGuardian || profile.ready || profile.pendingBirthday ? 30000 : Infinity));
     }
     return profile;
   }
@@ -45,7 +46,7 @@ function initProfileSettings(getConnection) {
           $('#bannerText').textContent = 'Your account changed. Log out and log in again to refresh your details.';
           $('#bannerAction').hidden = true;
         }
-        if (dialog.open) showStatus(accountMessage(err), true);
+        if (!page.hidden) showStatus(accountMessage(err), true);
         else if (account) {
           clearTimeout(timer);
           timer = setTimeout(refresh, 60000);
@@ -72,29 +73,78 @@ function initProfileSettings(getConnection) {
       : 'If you change your email, we’ll send a link to verify it.';
   }
 
-  async function open(focusEmail = false) {
-    if (!account || dialog.open || saving) return;
-    fields.disabled = save.disabled = true;
+  function displayDate(value) {
+    return value ? new Date(value + 'T12:00:00').toLocaleDateString('en-US', {dateStyle:'long'}) : 'Not set';
+  }
+
+  function summarize(p) {
+    $('#savedFirst').textContent = p.firstName || 'Not set';
+    $('#savedLast').textContent = p.lastName || 'Not set';
+    $('#savedBirthday').textContent = displayDate(p.birthday);
+    $('#savedAge').textContent = p.birthday ? String(ageOnDate(p.birthday)) : 'Not set';
+    $('#savedContactLabel').textContent = p.family ? 'Parent or guardian email' : 'Email';
+    $('#savedContact').textContent = p.family ? p.guardianHint || 'Not set' : p.email || 'Not set';
+    $('#profileNote').textContent = p.guardianPending
+      ? 'Waiting for your guardian to confirm these details. Ask them to open the link within 30 minutes.'
+      : p.missingGuardian ? 'Your earlier signup did not save these details. Add them once to set up password recovery.'
+      : p.pendingBirthday ? 'Waiting for your guardian to approve your birthday change to ' + displayDate(p.pendingBirthday) + '.'
+      : p.pendingEmail ? 'Check ' + p.pendingEmail + ' for a verification link.'
+      : p.ready ? 'You can now add your own email for password resets and updates.'
+      : p.family ? 'Your guardian receives password reset links.' : '';
+    $('#editDetails').textContent = p.guardianPending ? 'Update request' : p.missingGuardian ? 'Set up recovery' : 'Edit details';
+    overview.hidden = false;
+  }
+
+  function edit(focusEmail = false) {
+    if (!current || saving) return;
     form.reset();
-    $('#settingsUser').textContent = account.displayName ? '@' + account.displayName : '';
-    showStatus('Loading…');
-    dialog.showModal();
-    const profile = await refresh();
-    if (!dialog.open || !profile) return;
-    fill(profile);
+    fill(current);
+    form.hidden = false;
+    overview.hidden = true;
     fields.disabled = save.disabled = false;
     showStatus('');
     (focusEmail && !email.disabled ? email : firstName).focus();
   }
+
+  async function open(focusEmail = false) {
+    if (!account || !page.hidden) return;
+    visitPage('#/settings');
+    document.title = 'Account settings | NeuroLab';
+    page.hidden = false;
+    page.scrollTop = 0;
+    form.hidden = overview.hidden = true;
+    $('#settingsUser').textContent = account.displayName ? '@' + account.displayName : '';
+    $('#settingsTitle').focus({preventScroll:true});
+    showStatus('Loading…');
+    const profile = await refresh();
+    if (page.hidden || !profile) return;
+    showStatus('');
+    summarize(profile);
+    if (focusEmail && !profile.guardianPending && (profile.missingGuardian || profile.ready)) edit(true);
+  }
+
+  function hide() {
+    if (page.hidden) return;
+    page.hidden = true;
+    form.reset();
+    document.title = 'NeuroLab';
+  }
+
   $('#bannerAction').onclick = () => open(true);
   for (const button of $$('.settings-button')) button.addEventListener('click', () => open());
-  $('#settingsClose').onclick = () => dialog.close();
-  dialog.addEventListener('close', () => {
+  $('#editDetails').onclick = () => edit();
+  $('#cancelDetails').onclick = () => {
     form.reset();
-    if (current?.family && !saving) refresh();
+    form.hidden = true;
+    showStatus('');
+    summarize(current);
+  };
+  $('#settingsBack').onclick = () => goBack(() => {
+    hide();
+    visitPage(labRoute(), true);
   });
   window.addEventListener('focus', () => {
-    if (!dialog.open && !saving && current?.family) refresh();
+    if (!saving && (current?.family || current?.pendingEmail || !page.hidden)) refresh();
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -102,7 +152,7 @@ function initProfileSettings(getConnection) {
     const user = account;
     const changes = { firstName: firstName.value, lastName: lastName.value, birthday: birthday.value,
       email: email.disabled ? '' : email.value.trim() };
-    saving = fields.disabled = save.disabled = true;
+    saving = $('#cancelDetails').disabled = fields.disabled = save.disabled = true;
     showStatus('Saving…');
     try {
       const { sdk } = getConnection();
@@ -110,18 +160,19 @@ function initProfileSettings(getConnection) {
       await sdk.reauthenticateWithCredential(user, sdk.EmailAuthProvider.credential(user.email, password.value));
       const result = await signupRequest('edit', { ...changes, token: await user.getIdToken(true) });
       const profile = await refresh();
-      if (profile && dialog.open) {
-        fill(profile);
+      if (profile && !page.hidden) {
+        form.hidden = true;
+        summarize(profile);
         showStatus(result.message);
       }
     } catch (err) {
       showStatus(accountMessage(err), true);
     } finally {
       password.value = '';
-      saving = fields.disabled = save.disabled = false;
+      saving = $('#cancelDetails').disabled = fields.disabled = save.disabled = false;
     }
   });
-  return { refresh };
+  return { refresh, open, hide };
 }
 
 function initAccountAction() {

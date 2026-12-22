@@ -569,7 +569,7 @@ async function initAccounts() {
         await signupRequest('recover', { email });
         display('login');
         $('#accountNote').hidden = false;
-        $('#accountNote').textContent = 'If that email is linked to an account, check its inbox for a reset link.';
+        $('#accountNote').textContent = 'If that email is linked to an account, look for “Reset your NeuroLab password” in the inbox or spam folder. Use the newest link within 30 minutes.';
         return;
       }
       const details = { firstName: firstName.value.trim(), lastName: lastName.value.trim(), birthday: birthday.value };

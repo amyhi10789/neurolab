@@ -868,6 +868,16 @@ svg {
   transform-origin: top left
 }
 
+#codeButton { font-size: 13px; white-space: nowrap; color: var(--violet); gap: 5px }
+#codeButton[aria-expanded="true"] { background: #eee8fc }
+.workspace-toolbar { flex-wrap: wrap; row-gap: 4px }
+.toolbar-actions { margin-left: auto }
+#codePanel { height: min(36%, 340px); flex: none; background: #faf8ff; border-top: 1px solid var(--line); user-select: text }
+#codePanel header { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px; height: 38px; color: var(--violet); font-size: 14px }
+#closeCode { font-size: 22px; width: 30px; border-radius: 10px }
+#closeCode:hover { background: #eee8fc }
+#codePanel pre { margin: 0; height: calc(100% - 38px); overflow: auto; padding: 0 16px 14px; font: 13px/1.6 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+#codePanel:not([hidden]) ~ .view-controls { bottom: calc(min(36%, 340px) + 12px) }
 .view-controls {
   position: absolute;
   right: 20px;
@@ -2758,7 +2768,10 @@ body:has(#settingsPage:not([hidden])) :is(.app-shell, #taskModal, #emailBanner) 
 
 .train-progress[hidden] { display: none }
 .progress-bar { height: 10px; border-radius: 999px; background: #eee8f7; overflow: hidden; margin: 0 0 6px }
-.progress-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #7756b4, #4c6fff); transition: width .25s ease }
+.progress-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #7756b4, #4c6fff); transition: width .14s linear }
+.progress-bar.preparing span { width: 32% !important; animation: preparing 1.25s ease-in-out infinite alternate; transition: none }
+@keyframes preparing { to { transform: translateX(212%) } }
+@media (prefers-reduced-motion: reduce) { .progress-bar.preparing span { animation: none; width: 100% !important; opacity: .4 } }
 .primary-action.is-stop { background: #c2415d; border-color: #a3314b; box-shadow: 0 2px #82263b }
 .primary-action.is-stop:hover:not(:disabled) { background: #a8344e }
 @media (prefers-reduced-motion: reduce) { .progress-bar span { transition: none } }

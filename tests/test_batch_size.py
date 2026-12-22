@@ -23,11 +23,18 @@ class BatchSizeTests(unittest.TestCase):
             if layer.training and isinstance(layer, torch.nn.Linear):
                 batches.append(len(inputs[0]))
 
-        with patch.object(trainer.datasets, 'load', return_value=sample), \
+        with patch.dict(trainer.datasets.SHAPES, mnist=(1, 2, 2)), \
+                patch.dict(trainer.datasets.CLASSES, mnist=2), \
+                patch.object(trainer.datasets, 'load', return_value=sample), \
                 torch.nn.modules.module.register_module_forward_hook(record_batch):
             events = list(trainer.train(request.model_dump()))
         self.assertEqual(events[-1]['type'], 'done')
         self.assertEqual(batches, [3, 3, 2])
+        reports = [e for e in events if e['type'] == 'progress']
+        self.assertEqual(reports[0]['fraction'], 3 / 18)
+        self.assertIn('Scoring', [e['phase'] for e in reports])
+        fractions = [e['fraction'] for e in reports]
+        self.assertEqual(fractions, sorted(fractions))
 
     def test_defaults_and_numerical_tasks(self):
         self.assertEqual(trainer.validate_training({}, 'image')[-1], 32)

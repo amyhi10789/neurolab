@@ -27,6 +27,41 @@ function builder() {
   return run;
 }
 
+test('Control snaps after a layer but the avatar explains how to fix it before training', () => {
+  const run = builder();
+  run(`
+    stack.blocks.pop();
+    stack.x = stack.y = 0;
+    add('flatten', 'linear');
+    document.querySelectorAll = () => [{children: stack.blocks.map((_, i) =>
+      ({offsetTop: i * 50, offsetHeight: 52, offsetLeft: 0}))}];
+    const targets = snapTargets(null, [control]);
+  `);
+  assert.equal(run('targets.map(t => t.index).join()'), '1,2,3');
+  run('dropStack({moving:[control], snap:nearestSnap(targets, {x:0,y:100}, 240)}); placeDataset("mnist", control)');
+  assert.match(run('trainingIssue()'), /orange block right under/);
+  assert.match(run('let hint; say = message => hint = message; showSetupHint(); hint'), /all your layers fit inside/);
+  assert.doesNotMatch(run('pytorchCode()'), /optimizer.step/);
+  assert.equal(run('snapTargets(null, [createBlock("control")]).length'), 0);
+  assert.equal(run('modelJSON().model.map(l => l.type).join()'), 'Flatten,Linear');
+  assert.match(run('pytorchCode()'), /nn\.Flatten\(\),\s+nn\.Linear\(in_features=784, out_features=10\)/);
+  run('stack.blocks.splice(2, 1); stack.blocks.splice(1, 0, control)');
+  assert.equal(run('trainingIssue()'), '');
+});
+
+test('PyTorch preview follows dataset, training settings, mode and shape edits', () => {
+  const run = builder();
+  run("add('flatten','linear'); placeDataset('catsdogs', control)");
+  assert.match(run('pytorchCode()'), /in_features=12288, out_features=2\)/);
+  run("state.mode='advanced'; control.optimizer='SGD'; control.batch_size=8; stack.blocks.at(-1).bias=false");
+  const code = run('pytorchCode()');
+  assert.match(code, /bias=False/);
+  assert.match(code, /batch_size=8/);
+  assert.match(code, /torch\.optim\.SGD/);
+  run("add('unflatten')");
+  assert.match(run('pytorchCode()'), /unflattened_size=\(16, 4, 4\)/);
+});
+
 test('Flatten is a separate image-only category containing both reshape blocks', () => {
   const run = builder();
   assert.equal(run("categories().includes('flatten')"), true);

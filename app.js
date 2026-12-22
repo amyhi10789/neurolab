@@ -31,12 +31,12 @@ const categoryMeta = {
 
 const blockCatalog = {
   control: {
-    name: 'Train model on', category: 'control', summary: 'Wrap your layers in this block.',
+    name: 'Train model on', category: 'control', summary: 'Choose how to train your layers.',
     get signature() {
       return this.name + ' dataset, rounds, step size, optimizer' + (state.task === 'image' ? ', batch size' : '');
     },
     get help() {
-      return 'Snap this block under a Train event. Drag a block from Datasets into the blank slot, then snap layers into the opening below. Each round is one pass through the examples. Step size controls how much the model changes as it learns. The optimizer decides how to update the weights.' +
+      return 'To train, put this block right under “when Train clicked” and snap your layers inside it. Drag a dataset into the blank slot. Each round is one pass through the examples. Step size controls how much the model changes as it learns. The optimizer decides how to update the weights.' +
         (state.task === 'image' ? ' Batch size sets how many images the model sees before each update.' : '');
     }
   },
@@ -373,6 +373,57 @@ function modelJSON() {
   };
 }
 
+function pythonValue(value) {
+  if (Array.isArray(value)) return '(' + value.map(pythonValue).join(', ') + (value.length === 1 ? ',' : '') + ')';
+  if (typeof value === 'boolean') return value ? 'True' : 'False';
+  return JSON.stringify(value);
+}
+
+// Use the same parameters and Simple/Advanced filtering as the training request.
+function pytorchCode() {
+  const {model, task, training, dataset} = modelJSON();
+  const lines = ['import torch', 'from torch import nn', ''];
+  const issue = trainingIssue();
+  if (issue) lines.push('# Preview only. ' + issue, '');
+  lines.push('model = nn.Sequential(');
+  if (!model.length) lines.push('    # Add a layer to see it here.');
+  for (const {type, params} of model) {
+    const args = Object.entries(params)
+      .filter(([key, value]) => key !== 'stride' || value)
+      .map(([key, value]) => key + '=' + pythonValue(value));
+    lines.push('    nn.' + type + '(' + args.join(', ') + '),');
+  }
+  lines.push(')');
+  if (!issue) {
+    if (model.at(-1).type === 'Softmax') {
+      lines.push('', '# CrossEntropyLoss needs raw scores. Save Softmax for predictions.',
+        'model = model[:-1]');
+    }
+    lines.push('', '# ' + findDataset(dataset).name + ' — run from the NeuroLab repository',
+      'import datasets', 'x, y, *_ = datasets.load(' + pythonValue(dataset) + ')',
+      'data = torch.utils.data.TensorDataset(x, y)',
+      'batches = torch.utils.data.DataLoader(data, batch_size=' + (training.batch_size ?? DEFAULT_BATCH_SIZE) + ', shuffle=True)',
+      '', 'loss_fn = nn.' + (task === 'regression' ? 'MSELoss' : 'CrossEntropyLoss') + '()',
+      'optimizer = torch.optim.' + training.optimizer + '(model.parameters(), lr=' + training.learning_rate + ')',
+      '', '# When Train is clicked', 'model.train()', 'for round_number in range(' + training.epochs + '):',
+      '    for inputs, targets in batches:', '        optimizer.zero_grad()', '        predictions = model(inputs)',
+      '        loss = loss_fn(predictions, targets)', '        loss.backward()', '        optimizer.step()');
+  }
+  return lines.join('\n');
+}
+
+function refreshCode() {
+  if (!$('#codePanel').hidden) $('#codeText').textContent = pytorchCode();
+}
+
+function toggleCode(open) {
+  $('#codeButton').setAttribute('aria-expanded', String(open));
+  $('#codePanel').hidden = !open;
+  refreshCode();
+  sizeCanvas();
+  if (!open) $('#codeButton').focus();
+}
+
 function showHelp(target, title, body) {
   const popover = $('#helpPopover');
   popover.innerHTML = `<strong>${title}</strong>${body}`;
@@ -624,6 +675,8 @@ function bindEvents() {
   $('#newProjectButton').addEventListener('click', showChooser);
   $('#labToggle').addEventListener('click', () => toggleLab(!$('#trainingLab').classList.contains('open')));
   $('#closeLab').addEventListener('click', () => toggleLab(false));
+  $('#codeButton').addEventListener('click', () => toggleCode($('#codePanel').hidden));
+  $('#closeCode').addEventListener('click', () => toggleCode(false));
   $('#undoButton').addEventListener('click', () => {
     const previous = state.history.pop(); if (!previous) return;
     state.stacks = previous.stacks;

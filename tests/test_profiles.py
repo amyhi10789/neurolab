@@ -60,6 +60,10 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn('.invalid',message)
         links = dict(re.findall(r'@(\w+)\n(http://localhost:\d+/\?account=reset#[\w-]{43})',message))
         self.assertEqual(set(links), {'Parent','Moon','Star'})
+        html = self.send.call_args.kwargs['html_body']
+        for name, url in links.items():
+            self.assertIn(f'href="{url}"', html)
+            self.assertIn(f'Reset password for @{name}</a>', html)
         link = links['Moon']
         self.assertEqual(self.action(link, password='short').status_code,400)
         self.assertEqual(self.action(link.replace('reset','email')).status_code,410)
@@ -69,6 +73,26 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.action(link, password='example password').status_code,410)
         self.assertTrue(self.action(links['Parent'],password='second password').json()['done'])
         self.assertEqual(self.update.call_args.args[0],'adult')
+
+    def test_failed_resend_reports_error_and_preserves_last_delivered_link(self):
+        previous = profiles.issue('http://localhost', 'reset', 'adult', address=self.guardian)
+        self.send.side_effect = server.HTTPException(503, 'Provider unavailable')
+        result = self.post('recover', email=self.guardian)
+        self.assertEqual(result.status_code, 503)
+        self.assertIn('try again', result.json()['detail'])
+        self.assertEqual(len(profiles.links), 1)
+        self.assertEqual(self.action(previous, password='replacement password').status_code, 200)
+
+    def test_successful_resend_replaces_old_link(self):
+        previous = profiles.issue('http://localhost', 'reset', 'adult', address=self.guardian)
+        self.assertEqual(self.post('recover', email=self.guardian).status_code, 200)
+        self.assertEqual(self.action(previous, password='replacement password').status_code, 410)
+        self.assertEqual(len(profiles.links), 3)
+
+    def test_lookup_failure_does_not_show_success(self):
+        self.lookup.side_effect = TimeoutError()
+        self.assertEqual(self.post('recover', email=self.guardian).status_code, 503)
+        self.send.assert_not_called()
 
     def test_unknown_inbox_and_removed_guardian_receive_no_links(self):
         self.lookup.side_effect = server.auth.UserNotFoundError('missing')

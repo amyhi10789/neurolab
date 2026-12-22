@@ -1,9 +1,9 @@
-// Run with node --test test-accounts.cjs. No real passwords or network requests.
+// Run with node --test tests/test-accounts.cjs. No real passwords or network requests.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const read = file => fs.readFileSync(__dirname + '/' + file, 'utf8');
+const read = file => fs.readFileSync(__dirname + '/../' + file, 'utf8');
 
 test('controls wired before account startup exist in the real page', () => {
   // The mock DOM below would silently create a missing control.

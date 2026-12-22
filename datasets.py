@@ -141,7 +141,7 @@ def _read_folder(folder, size):
 def load_catsdogs():
     from pathlib import Path
     root = Path(DATA_DIR) / 'catsdogs'
-    cache = root / f'cache_{CATSDOGS_SIZE}.npz'   # delete this file if you add or remove images
+    cache = root / f'cache_{CATSDOGS_SIZE}.npz'   # Bundled training data. Keep this file for reproducible runs.
     if not cache.exists():
         folders = {p.name.lower(): p for p in root.rglob('*') if p.is_dir()}
         if 'cat' not in folders or 'dog' not in folders:

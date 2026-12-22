@@ -18,7 +18,7 @@ The student can update their name in Account settings. Birthday corrections requ
 
 Review [16 CFR § 312.5](https://www.ecfr.gov/current/title-16/chapter-I/subchapter-C/part-312/section-312.5) and [FTC guidance](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions) with qualified counsel. Email with additional confirmation is conditional on how personal information is used and disclosed. Access to an inbox does not establish guardianship. The current flow asks for a username before age screening, processes credentials before parental approval and lacks durable consent records, automatic withdrawal, and server-enforced registration. A new tab, false birthdate or direct Firebase call can bypass the UI. Current cloud rules enforce ownership only.
 
-Monitor the dedicated mailbox for requests to withdraw, inspect or delete information. Verify the requester and handle access and deletion separately for accounts, cloud projects and correspondence. The legacy family_review.py utility is only for previously managed family logins. It cannot revoke these new child accounts. Do not invite children before resolving these issues.
+Monitor the dedicated mailbox for requests to withdraw, inspect or delete information. Verify the requester and handle access and deletion separately for accounts, cloud projects and correspondence. The legacy [family review utility](../tools/legacy/family_review.py) is only for previously managed family logins. It cannot revoke these new child accounts. Do not invite children before resolving these issues.
 
 The [sample code screens](http://localhost:8000/?signupPreview=1) cannot grant permission.
 

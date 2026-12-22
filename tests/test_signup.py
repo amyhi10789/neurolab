@@ -1,4 +1,4 @@
-"""Run with python -m unittest test_signup. Never sends email."""
+"""Run with python -m unittest tests.test_signup. Never sends email."""
 import json
 import os
 import uuid

@@ -29,7 +29,7 @@ Choose a task to create a new project. Use the person icon in the upper right of
 
 At age 13 or older, enter an email to receive a one-time confirmation link. The server keeps a temporary password verifier. Open the latest link and enter the original password to create the account and sign in. Opening the link alone does not register anyone. Existing users log in with their username and password. The server retrieves the Firebase identifier privately and checks credentials with [Firebase password sign-in](https://firebase.google.com/docs/reference/rest/auth#section-sign-in-email-password) before the browser establishes the Firebase session.
 
-For children under 13, enter only a guardian email. The guardian reviews the username and approves or declines the request. Approval activates login with the original username and password. The guardian receives password reset links. See [the development limitations](PARENTAL-CONSENT.md).
+For children under 13, enter only a guardian email. The guardian reviews the username and approves or declines the request. Approval activates login with the original username and password. The guardian receives password reset links. See [the development limitations](docs/PARENTAL-CONSENT.md).
 
 Guest projects only exist in the open workspace. Signing in from the workspace saves the current project. Returning home discards a guest project.
 
@@ -63,7 +63,7 @@ Availability checks reveal whether a username is taken or an email has an accoun
 3. On Windows open **Start NeuroLab with email.cmd** in the repository. Wait for **Server ready**, enter the dedicated Gmail address and app password, then choose **Check sender and start**. The launcher checks SMTP login and keeps the password in the current server process only. It does not send test mail. Once **Gmail connected** appears, use the address in the setup window. Minimize that window to keep NeuroLab running. Closing it stops the server. The port is normally 8000, or 8001 if 8000 was busy. Different ports have separate browser login sessions.
 4. Test with adult-controlled inboxes only. Registration, recovery and email confirmations require a configured sender. Login and guest building still work without one.
 
-**Development only.** The server uses single-process in-memory verification. The UI flow does not enforce signup policy on direct Firebase requests. Do not launch for children before reviewing [consent and access requirements](PARENTAL-CONSENT.md).
+**Development only.** The server uses single-process in-memory verification. The UI flow does not enforce signup policy on direct Firebase requests. Do not launch for children before reviewing [consent and access requirements](docs/PARENTAL-CONSENT.md).
 
 Guests can build and train without an account. Their open project exists only in memory. The editor warns before leaving. Closing or refreshing a tab uses the browser’s own warning, which browsers can skip. A guest who signs in or creates an account in the same tab keeps the open project. Wait for **Saved to account** before closing the page.
 
@@ -80,7 +80,7 @@ Signed-in projects live in Cloud Firestore. Open the profile menu to access **My
 7. Launch NeuroLab using the local command above. Reload after editing the configuration. Start a new guest project, add a block, choose **New project**, then click outside the save prompt. Confirm the editor stays open with the block in place. Use **Log in → Create account** with a test email you control. Confirm the project saves and appears in My projects. Check Authentication → Users and Firestore → Data.
 8. Log out and confirm the project disappears. Sign in again and open it. Check **Forgot password?** and a second test account. Use the Firestore Rules Playground to confirm a signed-out request and a different UID cannot read or write the first account’s document.
 
-Run `node --test test-accounts.cjs test-profiles.cjs` and `python -m unittest test_signup test_profiles` for simulated guest and cloud flows. These tests require no credentials and do not verify deployed rules.
+From the project root, run `node --test tests/test-accounts.cjs tests/test-images.cjs tests/test-profiles.cjs` and `python -m unittest discover -s tests` with the project environment active. The Python tests also need `httpx` for FastAPI’s test client. These tests require no credentials and do not verify deployed rules.
 
 ### Before publishing
 
@@ -108,6 +108,10 @@ Set rounds, step size and optimizer on the orange block. Snap at least one layer
 
 For a first run, choose Iris Flowers and add one `nn.Linear` with 4 inputs and 3 outputs. For MNIST, use `nn.Flatten` followed by `nn.Linear` with 784 inputs and 10 outputs. The chart displays held-out loss, accuracy or R² after each round.
 
-For Cats vs Dogs, choose Image classification and place the Cats vs Dogs dataset in the training block. Start with `nn.Flatten` followed by `nn.Linear` with 12,288 inputs (3 × 64 × 64) and 2 outputs. The local photos supply up to 2,000 training images and 400 separate test images. After training, select a test image and press Test to compare the prediction with its label.
+For Cats vs Dogs, choose Image classification and place the Cats vs Dogs dataset in the training block. Start with `nn.Flatten` followed by `nn.Linear` with 12,288 inputs (3 × 64 × 64) and 2 outputs. The bundled `data/catsdogs/cache_64.npz` supplies 2,000 training images and 398 separate test images. Keep this file in the repository. After training, select a test image and press Test to compare the prediction with its label.
 
-California Housing and MNIST download on first use. The backend keeps the 20 most recent trained models in memory. Train again after restarting the server or reopening a saved project.
+California Housing downloads on first use. MNIST uses the four uncompressed files in `data/MNIST/raw/`.
+
+The original photos are in `data/catsdogs/Cat` and `data/catsdogs/Dog`. Reprocessing them can change the image data. Restore the bundled dataset with `git restore -- data/catsdogs/cache_64.npz` if it is missing.
+
+The backend keeps the 20 most recent trained models in memory. Train again after restarting the server or reopening a saved project.

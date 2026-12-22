@@ -11,7 +11,7 @@ function builder() {
   });
   const run = code => vm.runInContext(code, context);
   for (const file of ['workspace.js', 'training.js', 'app.js']) {
-    run(fs.readFileSync(__dirname + '/' + file, 'utf8').replace(/\binit\(\);\s*$/, ''));
+    run(fs.readFileSync(__dirname + '/../' + file, 'utf8').replace(/\binit\(\);\s*$/, ''));
   }
   run(`
     pushHistory = commitWorkspace = () => {};

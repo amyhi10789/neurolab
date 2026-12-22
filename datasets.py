@@ -62,10 +62,12 @@ def _csv(name, url=None):
 
 def load_iris():
     """150 flowers, 4 measurements, 3 species. Stratified split -> exactly 40/10 per class."""
-    from sklearn.datasets import load_iris as sk_iris
-    data = sk_iris()
-    names = [n.replace(' (cm)', '') for n in data.feature_names]
-    return _tabular(data.data, data.target, True) + (names,)
+    # Read the same packaged data without importing SciPy and pandas on a small server.
+    from importlib.metadata import distribution
+    path = distribution('scikit-learn').locate_file('sklearn/datasets/data/iris.csv')
+    data = np.loadtxt(path, delimiter=',', skiprows=1)
+    names = ['sepal length', 'sepal width', 'petal length', 'petal width']
+    return _tabular(data[:, :4], data[:, 4], True) + (names,)
 
 def load_penguins():
     df = _csv('penguins_clean.csv', 'https://raw.githubusercontent.com/mwaskom/seaborn-data/master/penguins.csv').dropna()
@@ -95,6 +97,19 @@ def load_students():
 
 
 def _images(name):
+    if name == 'mnist':
+        raw = os.path.join(DATA_DIR, 'MNIST', 'raw')
+        if os.path.isfile(os.path.join(raw, 'train-images-idx3-ubyte')):
+            # Read only the requested rows of the bundled IDX files.
+            out = []
+            for split, count in [('train', MAX_IMAGE_TRAIN), ('t10k', MAX_IMAGE_TRAIN // 5)]:
+                images = np.fromfile(os.path.join(raw, split + '-images-idx3-ubyte'),
+                                     dtype=np.uint8, count=count * 784, offset=16)
+                labels = np.fromfile(os.path.join(raw, split + '-labels-idx1-ubyte'),
+                                     dtype=np.uint8, count=count, offset=8)
+                out.extend([torch.from_numpy(images.reshape(-1, 1, 28, 28)).float().div_(255),
+                            torch.from_numpy(labels).long()])
+            return (*out, {}, None)
     from torchvision import datasets, transforms
     cls = {'mnist': datasets.MNIST, 'cifar10': datasets.CIFAR10}[name]
     to_tensor = transforms.ToTensor()
@@ -147,8 +162,8 @@ def load_catsdogs():
     train, test = rng.permutation(np.concatenate(train)), rng.permutation(np.concatenate(test))
 
     def tensors(idx):
-        images = torch.as_tensor(x[idx], dtype=torch.float32) / 255
-        return images.permute(0, 3, 1, 2).contiguous(), torch.as_tensor(y[idx], dtype=torch.long)
+        images = torch.as_tensor(x[idx], dtype=torch.float32).div_(255)
+        return images.permute(0, 3, 1, 2), torch.as_tensor(y[idx], dtype=torch.long)
     return (*tensors(train), *tensors(test), {}, None)
 
 LOADERS = {

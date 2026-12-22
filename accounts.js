@@ -126,7 +126,7 @@ function ageOnDate(value, today = new Date()) {
 async function signupRequest(action, data) {
   const response = await fetch(API + '/signup/' + action, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    cache: 'no-store', body: JSON.stringify(data), signal: AbortSignal.timeout(30000)
+    cache: 'no-store', body: JSON.stringify(data), signal: AbortSignal.timeout(120000)
   });
   const result = await response.json();
   if (!response.ok) {

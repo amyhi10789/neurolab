@@ -220,7 +220,7 @@ function initAccountAction() {
       title.textContent = 'All set!';
       note.textContent = success;
       if (action === 'reset') {
-        $('#actionHome').href = '/#/login';
+        $('#actionHome').href = location.pathname + '#/login';
         $('#actionHome').textContent = 'Log in';
       }
     } catch (err) {

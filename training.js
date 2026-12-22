@@ -265,7 +265,11 @@ function showSetupHint() {
 // ---- Backend connection ---------------------------------------------------
 // Start the server with:  uvicorn server:app --port 8000
 // To use another address, set window.NEUROLAB_API before this script loads.
-const API = window.NEUROLAB_API || (location.port === '4173' ? `${location.protocol}//${location.hostname}:8000` : location.origin);
+const API = window.NEUROLAB_API || (
+  location.origin === 'https://amyhi10789.github.io' ? 'https://neurolab-q5z3.onrender.com'
+  : location.port === '4173' ? `${location.protocol}//${location.hostname}:8000`
+  : location.origin
+);
 
 class BackendError extends Error {}   // a problem the student can fix (bad shapes, NaN loss…)
 

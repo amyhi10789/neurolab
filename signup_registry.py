@@ -18,7 +18,9 @@ from google.auth.exceptions import GoogleAuthError
 from fastapi import HTTPException
 
 
-if os.environ.get('LOCALAPPDATA'):
+if os.environ.get('RENDER') and Path('/etc/secrets/firebase-admin.json').is_file():
+    os.environ.setdefault('GOOGLE_APPLICATION_CREDENTIALS', '/etc/secrets/firebase-admin.json')
+elif os.environ.get('LOCALAPPDATA'):
     config = Path(os.environ['LOCALAPPDATA']) / 'NeuroLab/signup/application_default_credentials.json'
     if config.is_file():
         os.environ.setdefault('GOOGLE_APPLICATION_CREDENTIALS', str(config))

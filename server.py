@@ -35,9 +35,13 @@ import trainer
 from builder import ModelError, build_model, check_shapes, check_size, count_parameters, split_final_softmax
 
 app = FastAPI(title='NeuroLab')
+if os.environ.get('RENDER'):
+    torch.set_num_threads(1)
 lookup_app = registry.app
+PAGES_ORIGIN = 'https://amyhi10789.github.io'
+RENDER_ORIGIN = 'https://neurolab-q5z3.onrender.com'
 app.add_middleware(CORSMiddleware,
-                   allow_origins=['http://localhost:4173', 'http://127.0.0.1:4173'],
+                   allow_origins=[PAGES_ORIGIN, 'http://localhost:4173', 'http://127.0.0.1:4173'],
                    allow_methods=['POST'], allow_headers=['Content-Type'])
 
 RUNS = OrderedDict()  # run_id -> trained model, newest last
@@ -85,6 +89,7 @@ def train(request: TrainRequest):
         # (tab closed, blocks edited), this generator is cancelled and the finally block stops the loop.
         events = trainer.train(spec, stop=stop)
         try:
+            yield line({'type': 'starting'})
             while True:
                 event = await run_in_threadpool(next, events, None)
                 if event is None:
@@ -293,6 +298,10 @@ permissions = {}
 def site_origin(request):
     # Do not build links from a caller-controlled Host or forwarded header.
     origin = os.environ.get('NEUROLAB_PUBLIC_URL', '').rstrip('/')
+    if os.environ.get('RENDER') or os.environ.get('RENDER_EXTERNAL_URL') or origin == RENDER_ORIGIN:
+        if request.headers.get('origin') == PAGES_ORIGIN:
+            return PAGES_ORIGIN + '/neurolab'
+        origin = origin or os.environ.get('RENDER_EXTERNAL_URL', '').rstrip('/') or RENDER_ORIGIN
     if origin:
         if not re.fullmatch(r'https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?', origin):
             raise HTTPException(503, 'Check the NeuroLab public URL.')

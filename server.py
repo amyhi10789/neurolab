@@ -16,6 +16,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Literal, Optional
 
+import requests
 import torch
 import signup_registry as registry
 import profile_service as profiles
@@ -182,9 +183,27 @@ deliveries = []
 attempts = []
 
 
+def mail_configured():
+    return bool(os.environ.get('NEUROLAB_MAIL_FROM') and (
+        os.environ.get('BREVO_API_KEY') or all(os.environ.get(key) for key in MAIL_KEYS)))
+
+
 def send_mail(address, subject, body):
-    if not all(os.environ.get(key) for key in MAIL_KEYS):
+    if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
+    if os.environ.get('BREVO_API_KEY'):
+        try:
+            response = requests.post(
+                'https://api.brevo.com/v3/smtp/email',
+                headers={'api-key': os.environ['BREVO_API_KEY']},
+                json={'sender': {'email': os.environ['NEUROLAB_MAIL_FROM'], 'name': 'NeuroLab'},
+                      'to': [{'email': address}], 'subject': subject, 'textContent': body},
+                timeout=12, allow_redirects=False)
+            if response.status_code == 201:
+                return
+        except requests.RequestException:
+            pass
+        raise HTTPException(503, 'Email delivery failed. Please try again later.')
     host, user, password, sender = (os.environ[key] for key in MAIL_KEYS)
     try:
         message = EmailMessage()
@@ -508,7 +527,7 @@ def reset_request(data: profiles.Recovery, request: Request, background: Backgro
     address = data.email.strip()
     validate_address(address)
     limit_attempts(request)
-    if not all(os.environ.get(key) for key in MAIL_KEYS):
+    if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     limit_delivery(address)
     background.add_task(profiles.deliver_resets, address, site_origin(request), send_mail)

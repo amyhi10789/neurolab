@@ -13,6 +13,23 @@ class HostedTests(unittest.TestCase):
         self.client = TestClient(server.app, headers={'Origin': server.PAGES_ORIGIN})
         self.enterContext(patch.dict(os.environ, RENDER='true', NEUROLAB_PUBLIC_URL=''))
 
+    @patch.dict(os.environ, {'NEUROLAB_MAIL_FROM': 'sender@example.org', 'BREVO_API_KEY': 'fake'}, clear=True)
+    @patch('server.requests.post')
+    def test_hosted_email(self, post):
+        self.assertTrue(server.mail_configured())
+        post.return_value.status_code = 201
+        server.send_mail('parent@example.org', 'Approve', 'Link')
+        post.assert_called_once_with('https://api.brevo.com/v3/smtp/email',
+            headers={'api-key': 'fake'}, timeout=12, allow_redirects=False,
+            json={'sender': {'name': 'NeuroLab', 'email': 'sender@example.org'},
+                  'to': [{'email': 'parent@example.org'}], 'subject': 'Approve', 'textContent': 'Link'})
+        post.return_value.status_code = 401
+        with self.assertRaises(server.HTTPException) as failure:
+            server.send_mail('parent@example.org', 'Approve', 'Link')
+        self.assertEqual(failure.exception.status_code, 503)
+        del os.environ['BREVO_API_KEY']
+        self.assertFalse(server.mail_configured())
+
     def test_pages_preflight(self):
         headers = {'Access-Control-Request-Method': 'POST',
                    'Access-Control-Request-Headers': 'content-type'}

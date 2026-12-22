@@ -102,7 +102,7 @@ Place your pointer over a block and pinch on the trackpad to zoom around it. You
 
 ## Trying a model
 
-Start with **when Train clicked** from Events. Snap **Train model with** from Control beneath it. Open **Datasets** and drag a dataset into the empty slot on the orange block. Click **?** to learn what each dataset contains. To switch datasets, drop another one into the slot. Drag it back to the library to clear the slot.
+Start with **when Train clicked** from Events. Snap **Train model on** from Control beneath it. Open **Datasets** and drag a dataset into the empty slot on the orange block. Click **?** to learn what each dataset contains. To switch datasets, drop another one into the slot. Drag it back to the library to clear the slot.
 
 Set rounds, step size and optimizer on the orange block. Snap at least one layer inside it. With all the blocks connected in one stack, click **Train model**, then edit the test inputs or choose **Next example** and click **Test**. The avatar reports the prediction.
 

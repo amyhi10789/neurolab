@@ -3,8 +3,13 @@ import torch
 from torch import nn
 
 
+def _opt_int(value):
+    """Blank, 0 or missing means "use the PyTorch default" (for a pool, stride = kernel size)."""
+    return None if value in (None, '', 0) else int(value)
+
+
 def _tuple(text):
-    """Accept the canvas's individual size fields and older comma-separated sizes."""
+    """Accept the editor's separate size fields and older comma-separated sizes."""
     if isinstance(text, (list, tuple)):
         return tuple(int(part) for part in text)
     if isinstance(text, (int, float)):
@@ -14,21 +19,25 @@ def _tuple(text):
 
 # JSON type name -> function(params) -> nn.Module. Keys match blockCatalog in app.js.
 LAYERS = {
-    'Linear': lambda p: nn.Linear(int(p['in_features']), int(p['out_features'])),
+    'Linear': lambda p: nn.Linear(int(p['in_features']), int(p['out_features']), bias=bool(p.get('bias', True))),
     'Identity': lambda p: nn.Identity(),
     'Flatten': lambda p: nn.Flatten(),
     'Unflatten': lambda p: nn.Unflatten(int(p['dim']), _tuple(p['unflattened_size'])),
-    'Conv2d': lambda p: nn.Conv2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size'])),
-    'ConvTranspose2d': lambda p: nn.ConvTranspose2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size'])),
+    'Conv2d': lambda p: nn.Conv2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size']),
+                                  stride=int(p.get('stride', 1)), padding=int(p.get('padding', 0)),
+                                  bias=bool(p.get('bias', True))),
+    'ConvTranspose2d': lambda p: nn.ConvTranspose2d(int(p['in_channels']), int(p['out_channels']), int(p['kernel_size']),
+                                                    stride=int(p.get('stride', 1)), padding=int(p.get('padding', 0)),
+                                                    bias=bool(p.get('bias', True))),
     'ReLU': lambda p: nn.ReLU(),
-    'LeakyReLU': lambda p: nn.LeakyReLU(float(p['negative_slope'])),
+    'LeakyReLU': lambda p: nn.LeakyReLU(float(p.get('negative_slope', 0.01))),
     'Sigmoid': lambda p: nn.Sigmoid(),
     'Tanh': lambda p: nn.Tanh(),
     'Softmax': lambda p: nn.Softmax(dim=int(p['dim'])),
-    'GELU': lambda p: nn.GELU(approximate=p['approximate']),
-    'ELU': lambda p: nn.ELU(alpha=float(p['alpha'])),
-    'MaxPool2d': lambda p: nn.MaxPool2d(int(p['kernel_size'])),
-    'AvgPool2d': lambda p: nn.AvgPool2d(int(p['kernel_size'])),
+    'GELU': lambda p: nn.GELU(approximate=p.get('approximate', 'none')),
+    'ELU': lambda p: nn.ELU(alpha=float(p.get('alpha', 1))),
+    'MaxPool2d': lambda p: nn.MaxPool2d(int(p['kernel_size']), stride=_opt_int(p.get('stride')), padding=int(p.get('padding') or 0)),
+    'AvgPool2d': lambda p: nn.AvgPool2d(int(p['kernel_size']), stride=_opt_int(p.get('stride')), padding=int(p.get('padding') or 0)),
     'AdaptiveAvgPool2d': lambda p: nn.AdaptiveAvgPool2d(_tuple(p['output_size'])),
     'BatchNorm1d': lambda p: nn.BatchNorm1d(int(p['num_features'])),
     'BatchNorm2d': lambda p: nn.BatchNorm2d(int(p['num_features'])),
@@ -55,6 +64,28 @@ def build_model(layers):
     if not modules:
         raise ModelError('Add at least one layer to train.')
     return nn.Sequential(*modules)
+
+
+SIMPLE_LIMIT = 10_000   # trainable parameters allowed in Simple mode (keep in sync with training.js)
+
+
+def count_parameters(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
+def check_size(model, mode):
+    """Simple mode caps the number of trainable parameters. Advanced mode has no cap."""
+    if mode != 'simple':
+        return
+    total = count_parameters(model)
+    if total <= SIMPLE_LIMIT:
+        return
+    sizes = [(sum(p.numel() for p in layer.parameters()), i, layer) for i, layer in enumerate(model, start=1)]
+    size, index, layer = max(sizes, key=lambda item: item[0])
+    raise ModelError(
+        f'Simple mode allows up to {SIMPLE_LIMIT:,} parameters, but this model has {total:,}. '
+        f'Layer {index} ({layer.__class__.__name__}) alone has {size:,}. '
+        'Make the layers smaller (for example fewer outputs, or pool the image first), or switch to Advanced.')
 
 
 def split_final_softmax(model):

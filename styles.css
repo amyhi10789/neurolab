@@ -2721,3 +2721,15 @@ body:has(#emailBanner:not([hidden])) .app-shell[inert] { display: none }
 .primary-action.is-stop { background: #c2415d; border-color: #a3314b; box-shadow: 0 2px #82263b }
 .primary-action.is-stop:hover:not(:disabled) { background: #a8344e }
 @media (prefers-reduced-motion: reduce) { .progress-bar span { transition: none } }
+
+/* Simple / Advanced toggle */
+#modeToggle { display: inline-flex; align-self: center; padding: 3px; border-radius: 999px; background: #eee8f7; border: 1px solid #d8cfe4 }
+#modeToggle button { border: 0; background: transparent; padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 850; color: #6b6480; cursor: pointer }
+#modeToggle button:hover { background: #e2d9f0 }
+#modeToggle button[aria-pressed="true"],
+#modeToggle button.is-active { background: #7756b4 !important; color: #ffffff !important; box-shadow: 0 1px 4px #3c285833 }
+#modeHelp { align-self: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid #d8cfe4; background: #fff; color: #7756b4; font-size: 12px; font-weight: 850; cursor: pointer }
+#modeHelp:hover { background: #eee8f7 }
+
+/* Advanced layer options */
+.model-block .parameter input[type="checkbox"] { width: 20px; height: 20px; padding: 0; appearance: auto; accent-color: #7756b4; cursor: pointer }

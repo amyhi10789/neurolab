@@ -30,6 +30,91 @@ function placeDataset(id, target, source = null) {
   commitWorkspace();
 }
 
+// ---- Simple / Advanced mode ----
+const SIMPLE_LIMIT = 10000;   // keep in sync with SIMPLE_LIMIT in builder.py
+
+function loadMode() {
+  return 'simple';
+}
+
+function formatCount(number) { return number.toLocaleString('en-US'); }
+
+// Trainable parameters, counted straight from the block settings so it updates instantly.
+// This matches PyTorch: weights and biases only (BatchNorm's running averages are not parameters).
+function countParameters() {
+  const value = (block, key) => {
+    const number = Number(block[key] ?? blockCatalog[block.type].params.find(p => p.key === key)?.value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  return modelLayers().reduce((total, block) => {
+    const bias = state.mode !== 'advanced' || block.bias !== false;   // Simple mode always keeps bias
+    switch (block.type) {
+      case 'linear':
+        return total + value(block, 'in_features') * value(block, 'out_features') + (bias ? value(block, 'out_features') : 0);
+      case 'conv2d':
+      case 'convtranspose2d':
+        return total + value(block, 'in_channels') * value(block, 'out_channels') * value(block, 'kernel_size') ** 2
+          + (bias ? value(block, 'out_channels') : 0);
+      case 'batchnorm1d':
+      case 'batchnorm2d':
+        return total + 2 * value(block, 'num_features');
+      case 'layernorm':
+        return total + 2 * value(block, 'normalized_shape');
+      default:
+        return total;
+    }
+  }, 0);
+}
+
+function updateSummary() {
+  const count = modelLayers().length;
+  const layers = `${count} ${count === 1 ? 'layer' : 'layers'}`;
+  const parameters = countParameters();
+  const simple = state.mode === 'simple';
+  $('#modelSummary').textContent = !count ? layers
+    : simple ? `${layers} · ${formatCount(parameters)} of ${formatCount(SIMPLE_LIMIT)} parameters`
+    : `${layers} · ${formatCount(parameters)} parameters`;
+  $('#modelSummary').classList.toggle('over-limit', count > 0 && simple && parameters > SIMPLE_LIMIT);
+}
+
+function syncModeToggle() {
+  for (const [id, name] of [['#modeSimple', 'simple'], ['#modeAdvanced', 'advanced']]) {
+    const button = $(id);
+    const on = state.mode === name;
+    button.setAttribute('aria-pressed', String(on));
+    button.classList.toggle('is-active', on);
+    button.style.setProperty('background', on ? '#7756b4' : 'transparent', 'important');
+    button.style.setProperty('color', on ? '#ffffff' : '#6b6480', 'important');
+  }
+}
+
+function setMode(mode) {
+  if (state.mode === mode || state.training) return;
+  state.mode = mode;
+  state.parameters = null;
+  syncModeToggle();
+  const speech = $('#speech').textContent;   // the toggle must not change what the coach says
+  state.quietCheck = true;                   // and neither should the shape check that follows
+  if (state.hasResults) resetResults();      // old results no longer match the model
+  renderWorkspace();                         // shows or hides the Advanced fields on blocks
+  saveProject();
+  $('#speech').textContent = speech;
+}
+
+function bindModeToggle() {
+  $('#modeSimple').addEventListener('click', () => setMode('simple'));
+  $('#modeAdvanced').addEventListener('click', () => setMode('advanced'));
+  $('#modeHelp').addEventListener('click', event => {
+    const popover = $('#helpPopover');
+    if (popover.classList.contains('active') && popover.dataset.for === 'mode') { popover.classList.remove('active'); return; }
+    showHelp(event.currentTarget, 'Simple vs Advanced',
+      `<p><b>Simple</b> keeps models small: up to ${formatCount(SIMPLE_LIMIT)} parameters, and each layer shows only its basic settings.</p>` +
+      '<p><b>Advanced</b> has no parameter limit and adds extra settings to layers, such as stride and padding on Conv2d.</p>');
+    popover.dataset.for = 'mode';
+  });
+  syncModeToggle();
+}
+
 const optimizerHelp = {
   Adam: 'Remembers which way each weight has been moving and adjusts its step size. A good first choice.',
   AdamW: 'Works like Adam and also nudges weights toward zero. This can help the model learn patterns instead of memorizing examples.',
@@ -78,6 +163,7 @@ function controlHTML(settings, menu = '') {
 }
 
 function bindTraining() {
+  bindModeToggle();
   $('#blockLibrary').addEventListener('click', explainSetting);
   $('#networkColumn').addEventListener('click', explainSetting);
   function explainSetting(event) {
@@ -212,7 +298,9 @@ function liveShapeCheck() {
     try {
       const result = await checkShapes();
       if (run !== shapeRun || state.training || state.hasResults || trainingIssue()) return;
-      if (!result.ok) say(result.message);
+      const quiet = state.quietCheck;
+      state.quietCheck = false;
+      if (!result.ok && !quiet) say(result.message);
     } catch { /* backend not running: Train will explain it */ }
   }, 400);
 }

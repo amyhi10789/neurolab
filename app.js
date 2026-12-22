@@ -620,6 +620,20 @@ function bindEvents() {
     updateSummary();   // parameter count follows the edit
     saveProject();
   });
+  $('#leaveDiscard').addEventListener('click', () => {
+    // Throw away the guest draft and go back to the task chooser.
+    $('#leaveDialog').close();
+    clearTimeout(saveProject.timer);
+    saveProject.timer = null;
+    state.abort?.abort();
+    if (typeof projects !== 'undefined') projects.delete(state.projectId);
+    state.projectId = null;
+    state.stacks = [];
+    state.history = [];
+    resetResults();
+    visitPage('', true);
+    showChooser(true);
+  });
   bindTraining();
   $('#taskSwitcher').addEventListener('click', showChooser);
   $('#newProjectButton').addEventListener('click', showChooser);

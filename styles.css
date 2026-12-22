@@ -2789,3 +2789,5 @@ body:has(#settingsPage:not([hidden])) :is(.app-shell, #taskModal, #emailBanner) 
 .control-block input:disabled { opacity: .55; cursor: not-allowed }
 
 .sample-count { grid-column: 1 / -1; margin: -2px 0 0; font-size: 12px; color: var(--muted) }
+
+#leaveDiscard { color: #a53050 }

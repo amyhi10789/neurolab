@@ -27,6 +27,56 @@ function builder() {
   return run;
 }
 
+for (const [type, initial] of Object.entries({conv2d: 3, convtranspose2d: 3, maxpool2d: 2, avgpool2d: 2})) test(type + ' mirrors the width but sends one kernel size', () => {
+  const run = builder();
+  run(`function outlineSVG() { return ""; } add("${type}"); const conv = stack.blocks.at(-1)`);
+  assert.equal(run('conv.kernel_size'), initial);
+  for (const size of [initial, 5]) {
+    const html = run(`conv.kernel_size = ${size}; modelBlockHTML(conv, 2, stack.blocks)`);
+    assert.match(html, new RegExp('data-param="kernel_size" type="number" value="' + size + '"'));
+    assert.match(html, new RegExp('×</span>\\s*<input class="kernel-copy"[^>]*disabled[^>]*value="' + size + '"'));
+    assert.equal(run('modelJSON().model[0].params.kernel_size'), size);
+  }
+});
+
+test('Digit reader sample keeps its square convolution and pooling sizes', () => {
+  const run = builder();
+  run('state.stacks = sampleProject("image").stacks');
+  assert.equal(run('trainingIssue()'), '');
+  assert.equal(run('modelJSON().model[0].params.kernel_size'), 3);
+  assert.equal(run('modelJSON().model[2].params.kernel_size'), 2);
+});
+
+test('GELU and ELU expose settings in both modes and pass edits to training and code', () => {
+  const run = builder();
+  run('function outlineSVG() { return ""; } add("gelu", "elu"); const [,,gelu,elu] = stack.blocks');
+  assert.equal(run('gelu.approximate'), 'none');
+  assert.equal(run('elu.alpha'), 1);
+  run('gelu.approximate = "tanh"; elu.alpha = 1.5');
+  for (const mode of ['simple', 'advanced']) {
+    run(`state.mode = "${mode}"`);
+    assert.match(run('modelBlockHTML(gelu, 2, stack.blocks)'), /data-param="approximate".*selected>tanh/);
+    assert.match(run('modelBlockHTML(elu, 3, stack.blocks)'), /data-param="alpha" type="number" value="1.5"/);
+    assert.equal(run('modelJSON().model[0].params.approximate'), 'tanh');
+    assert.equal(run('modelJSON().model[1].params.alpha'), 1.5);
+    assert.match(run('pytorchCode()'), /nn\.GELU\(approximate="tanh"\),\s+nn\.ELU\(alpha=1\.5\)/);
+  }
+});
+
+test('LeakyReLU slope is editable and used in both modes for every task', () => {
+  const run = builder();
+  run('function outlineSVG() { return ""; } add("leakyrelu"); const layer = stack.blocks.at(-1)');
+  assert.equal(run('layer.negative_slope'), 0.01);
+  for (const task of ['image', 'classification', 'regression']) {
+    for (const mode of ['simple', 'advanced']) {
+      run(`state.task = "${task}"; state.mode = "${mode}"; layer.negative_slope = 0.15`);
+      assert.match(run('modelBlockHTML(layer, 2, stack.blocks)'), /data-param="negative_slope" type="number" value="0.15"/);
+      assert.equal(run('modelJSON().model[0].params.negative_slope'), 0.15);
+      assert.match(run('pytorchCode()'), /nn\.LeakyReLU\(negative_slope=0\.15\)/);
+    }
+  }
+});
+
 test('Control snaps after a layer but the avatar explains how to fix it before training', () => {
   const run = builder();
   run(`

@@ -2231,6 +2231,13 @@ svg {
   padding-inline: 1px
 }
 
+.square-kernel .kernel-copy:disabled {
+  opacity: .55;
+  color: inherit;
+  filter: blur(.4px);
+  cursor: default
+}
+
 @media (max-width: 455px) {
   .task-option {
     grid-template-columns: 24% 1fr;

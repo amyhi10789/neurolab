@@ -69,7 +69,7 @@ function nextProjectName(task) {
 
 // New projects start as "Classification 1", "Image classifier 2" and so on. Anything else was typed by the student.
 function hasCustomName(title) {
-  return !/^(Classification|Regression|Image classifier) \d+$/.test(title);
+  return !/^(Classification|Regression|Image classifier|Robot) \d+$/.test(title);
 }
 
 function currentProject(view = canvasView()) {

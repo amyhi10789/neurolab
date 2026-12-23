@@ -8,40 +8,45 @@
 const NeuroRL = (() => {
   'use strict';
 
-  const SIZE = 5;                 // a 5 × 5 grid
-  const MAX_STEPS = 30;           // a game ends after this many moves
   const STEP_REWARD = -0.02;      // every move costs a little, so shorter trips score higher
   const GOAL_REWARD = 1, TRAP_REWARD = -1;
-  const DEFAULT_EPISODES = 20, DEFAULT_DISCOUNT = 0.95;
+  const DEFAULT_EPISODES = 30, DEFAULT_DISCOUNT = 0.97;
   const MOVES = [
     {name: 'up', dr: -1, dc: 0, arrow: '↑'}, {name: 'down', dr: 1, dc: 0, arrow: '↓'},
     {name: 'left', dr: 0, dc: -1, arrow: '←'}, {name: 'right', dr: 0, dc: 1, arrow: '→'}
   ];
   const WORDING = {thing: 'robot', per: '(one score for each move: up, down, left, right)'};
+  const INPUTS = 2;               // the robot's row and column, each scaled to between -1 and 1
 
   const ENVIRONMENTS = {
     gridworld: {
-      id: 'gridworld', name: 'Small gridworld', start: [0, 0], goal: [4, 4], traps: [],
-      description: 'A robot starts in the top-left corner of a 5 × 5 grid and has to reach the star in the bottom-right corner. Each move costs a tiny bit of reward, so the quickest trip scores best. The network sees which of the 25 squares the robot is on and scores the four moves: up, down, left and right.'
+      id: 'gridworld', name: 'Small gridworld', size: 6, start: [0, 0], goal: [5, 5], traps: [],
+      walls: [[1, 3], [2, 3], [3, 3], [4, 3], [5, 3]],
+      description: 'A 6 × 6 grid with a wall in the way. The robot has to reach the star in the bottom-right corner, but a wall splits the grid and the only gap is at the very top. It starts on a random square. The network is told only the robot’s row and column (two numbers) and scores the four moves: up, down, left and right. A single layer can’t learn a detour, so add hidden layers!'
     },
     traps: {
-      id: 'traps', name: 'Gridworld with traps', start: [0, 0], goal: [4, 4],
-      traps: [[1, 1], [1, 3], [2, 2], [3, 1], [3, 3]],
-      description: 'The same 5 × 5 grid, but five squares are traps. Stepping on one ends the game with a big penalty. The robot has to learn a route to the star that goes around the traps.'
+      id: 'traps', name: 'Gridworld with traps', size: 7, start: [0, 0], goal: [6, 6],
+      walls: [], randomTraps: 8,
+      traps: [[0, 2], [1, 4], [2, 1], [2, 3], [3, 5], [4, 2], [4, 4], [5, 1]],
+      description: 'A 7 × 7 grid with 8 traps. Stepping on a trap ends the game with a big penalty, so the robot has to learn a winding route around them. The network only sees the robot’s row and column, so it needs hidden layers to remember where the traps are. Turn on “Random traps” in the orange block to move the traps every time you train.'
     }
   };
   const DATASETS = Object.values(ENVIRONMENTS).map(({id, name, description}) =>
-    ({id, name, description, inputs: SIZE * SIZE, outputs: MOVES.length, rl: true}));
+    ({id, name, description, inputs: INPUTS, outputs: MOVES.length, rl: true}));
 
   // ---------------------------------------------------------------- the game
   const at = (list, r, c) => list.some(([tr, tc]) => tr === r && tc === c);
   const isGoal = (env, r, c) => env.goal[0] === r && env.goal[1] === c;
   const isTrap = (env, r, c) => at(env.traps, r, c);
-  const square = (r, c) => r * SIZE + c;
+  const isWall = (env, r, c) => at(env.walls, r, c);
+  const square = (env, r, c) => r * env.size + c;
+  const maxSteps = env => env.size * 5;               // a game ends after this many moves
+  const observe = (env, r, c) => [2 * r / (env.size - 1) - 1, 2 * c / (env.size - 1) - 1];
 
   function move(env, r, c, action) {
     const {dr, dc} = MOVES[action];
-    const nr = Math.min(SIZE - 1, Math.max(0, r + dr)), nc = Math.min(SIZE - 1, Math.max(0, c + dc));   // walls stop the robot
+    let nr = Math.min(env.size - 1, Math.max(0, r + dr)), nc = Math.min(env.size - 1, Math.max(0, c + dc));   // the edge stops the robot
+    if (isWall(env, nr, nc)) { nr = r; nc = c; }                                                              // so does a wall
     if (isGoal(env, nr, nc)) return {r: nr, c: nc, reward: GOAL_REWARD, done: true, outcome: 'goal'};
     if (isTrap(env, nr, nc)) return {r: nr, c: nc, reward: TRAP_REWARD, done: true, outcome: 'trap'};
     return {r: nr, c: nc, reward: STEP_REWARD, done: false, outcome: ''};
@@ -49,21 +54,55 @@ const NeuroRL = (() => {
 
   function startSquares(env) {
     const squares = [];
-    for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) {
-      if (!isGoal(env, r, c) && !isTrap(env, r, c)) squares.push([r, c]);
+    for (let r = 0; r < env.size; r++) for (let c = 0; c < env.size; c++) {
+      if (!isGoal(env, r, c) && !isTrap(env, r, c) && !isWall(env, r, c)) squares.push([r, c]);
     }
     return squares;
   }
 
-  // What the robot does if it always picks its best-scoring move. `probs` holds, for each of the 25
-  // squares, the chance the policy gives each move.
+  // Can the robot get to the star from every free square?
+  function solvable(env) {
+    const seen = new Set([square(env, ...env.goal)]);
+    const queue = [env.goal];
+    while (queue.length) {
+      const [r, c] = queue.pop();
+      for (const {dr, dc} of MOVES) {
+        const nr = r + dr, nc = c + dc;
+        if (nr < 0 || nc < 0 || nr >= env.size || nc >= env.size) continue;
+        if (isTrap(env, nr, nc) || isWall(env, nr, nc) || seen.has(square(env, nr, nc))) continue;
+        seen.add(square(env, nr, nc));
+        queue.push([nr, nc]);
+      }
+    }
+    return seen.size === startSquares(env).length + 1;
+  }
+
+  // The same grid with the traps in new places (every free square can still reach the star).
+  function shuffled(env, random) {
+    const cells = [];
+    for (let r = 0; r < env.size; r++) for (let c = 0; c < env.size; c++) {
+      if (!isGoal(env, r, c) && !isWall(env, r, c) && !(r === env.start[0] && c === env.start[1])) cells.push([r, c]);
+    }
+    for (let attempt = 0; attempt < 200; attempt++) {
+      for (let i = cells.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [cells[i], cells[j]] = [cells[j], cells[i]];
+      }
+      const copy = {...env, traps: cells.slice(0, env.randomTraps)};
+      if (solvable(copy)) return copy;
+    }
+    return env;
+  }
+
+  // What the robot does if it always picks its best-scoring move. `probs` holds, for each square of
+  // the grid, the chance the policy gives each move.
   function greedyGame(env, probs, start) {
     let [r, c] = start;
     const cells = [[r, c]], moves = [];
-    const seen = new Set([square(r, c)]);
+    const seen = new Set([square(env, r, c)]);
     let reward = 0, outcome = 'timeout';
-    for (let step = 0; step < MAX_STEPS; step++) {
-      const row = probs[square(r, c)];
+    for (let step = 0; step < maxSteps(env); step++) {
+      const row = probs[square(env, r, c)];
       const action = row.indexOf(Math.max(...row));
       const next = move(env, r, c, action);
       moves.push({action, chance: row[action]});
@@ -72,8 +111,8 @@ const NeuroRL = (() => {
       cells.push([r, c]);
       if (next.done) { outcome = next.outcome; break; }
       // The best move depends only on the square, so coming back to a square means going around in circles.
-      if (seen.has(square(r, c))) { outcome = 'stuck'; break; }
-      seen.add(square(r, c));
+      if (seen.has(square(env, r, c))) { outcome = 'stuck'; break; }
+      seen.add(square(env, r, c));
     }
     return {cells, moves, reward, outcome, steps: cells.length - 1};
   }
@@ -83,7 +122,7 @@ const NeuroRL = (() => {
     let wins = 0, steps = 0;
     for (const start of starts) {
       const game = greedyGame(env, probs, start);
-      if (game.outcome === 'goal') { wins++; steps += game.steps; } else steps += MAX_STEPS;
+      if (game.outcome === 'goal') { wins++; steps += game.steps; } else steps += maxSteps(env);
     }
     return {success: wins / starts.length, steps: steps / starts.length};
   }
@@ -105,11 +144,11 @@ const NeuroRL = (() => {
     const discount = Number(spec.training?.discount ?? DEFAULT_DISCOUNT);
     if (!(episodes >= 1 && episodes <= 200)) throw new kit.ModelProblem('Games per round must be between 1 and 200.');
     if (!(discount >= 0 && discount <= 1)) throw new kit.ModelProblem('Discount must be between 0 and 1.');
-    return {...base, episodes, discount};
+    return {...base, episodes, discount, randomTraps: !!spec.training?.random_traps};
   }
 
   function checkShapes(spec) {
-    return BrowserTrainer.checkShapes(spec, [SIZE * SIZE], MOVES.length, WORDING);
+    return BrowserTrainer.checkShapes(spec, [INPUTS], MOVES.length, WORDING);
   }
 
   /* Same events as the other tasks: {type:'progress'}, {type:'epoch'}, then {type:'done'}.
@@ -118,13 +157,14 @@ const NeuroRL = (() => {
      moves need on average and "metric" is how often the robot reaches the goal. */
   async function* train(spec, envId, control) {
     const kit = BrowserTrainer.kit;
-    const env = ENVIRONMENTS[envId];
+    let env = ENVIRONMENTS[envId];
     if (!env) throw new kit.ModelProblem('Pick an environment first.');
     forget();
     BrowserTrainer.forget();
     const tf = await BrowserTrainer.useBackend('table');
-    const {epochs, lr, name, decay, momentum, nesterov, episodes, discount} = readSettings(spec);
-    const {built} = kit.plan(spec.model, [SIZE * SIZE], MOVES.length, spec.mode, WORDING);
+    const {epochs, lr, name, decay, momentum, nesterov, episodes, discount, randomTraps} = readSettings(spec);
+    if (randomTraps && env.randomTraps) env = shuffled(env, kit.rng((Math.random() * 2 ** 32) >>> 0));   // new traps every time you train
+    const {built} = kit.plan(spec.model, [INPUTS], MOVES.length, spec.mode, WORDING);
     const trainable = built.at(-1).isSoftmax ? built.slice(0, -1) : built;     // train on raw scores, like the other tasks
     if (!trainable.length) throw new kit.ModelProblem('Add a layer before the Softmax.');
     built.forEach(item => item.make(tf));
@@ -135,8 +175,9 @@ const NeuroRL = (() => {
     const random = kit.rng(7);
     const starts = startSquares(env);
     const started = performance.now();
-    let stopped = false, roundsDone = 0, last = {success: 0, steps: MAX_STEPS};
-    const table = () => tf.tidy(() => tf.softmax(kit.forwardAll(trainable, tf.eye(SIZE * SIZE), false)).arraySync());
+    let stopped = false, roundsDone = 0, last = {success: 0, steps: maxSteps(env)};
+    const everySquare = tf.keep(tf.tensor2d(Array.from({length: env.size * env.size}, (_, i) => observe(env, Math.floor(i / env.size), i % env.size))));
+    const table = () => tf.tidy(() => tf.softmax(kit.forwardAll(trainable, everySquare, false)).arraySync());
     try {
       for (let round = 1; round <= epochs; round++) {
         if (control.cancel) return;
@@ -148,12 +189,12 @@ const NeuroRL = (() => {
         for (let game = 0; game < episodes; game++) {
           let [r, c] = starts[Math.floor(random() * starts.length)];
           const squares = [], actions = [], rewards = [];
-          for (let step = 0; step < MAX_STEPS; step++) {
-            const row = probs[square(r, c)];
+          for (let step = 0; step < maxSteps(env); step++) {
+            const row = probs[square(env, r, c)];
             let pick = random(), action = 0;
             while (action < MOVES.length - 1 && pick >= row[action]) pick -= row[action++];
             const next = move(env, r, c, action);
-            squares.push(square(r, c)); actions.push(action); rewards.push(next.reward);
+            squares.push(square(env, r, c)); actions.push(action); rewards.push(next.reward);
             [r, c] = [next.r, next.c];
             if (next.done) break;
           }
@@ -167,7 +208,7 @@ const NeuroRL = (() => {
         const mean = gains.reduce((a, b) => a + b, 0) / gains.length;
         const spread = Math.sqrt(gains.reduce((a, b) => a + (b - mean) ** 2, 0) / gains.length) || 1;
         const cost = tf.tidy(() => {
-          const x = tf.oneHot(tf.tensor1d(seen, 'int32'), SIZE * SIZE).cast('float32');
+          const x = tf.gather(everySquare, tf.tensor1d(seen, 'int32'));
           const picked = tf.oneHot(tf.tensor1d(taken, 'int32'), MOVES.length).cast('float32');
           const advantage = tf.tensor1d(gains.map(g => (g - mean) / spread));
           return optimizer.minimize(() => {
@@ -189,12 +230,14 @@ const NeuroRL = (() => {
       }
       run.probs = table();
       run.starts = [env.start, ...starts.filter(([r, c]) => !(r === env.start[0] && c === env.start[1]))];
+      run.shuffledTraps = env !== ENVIRONMENTS[envId];
       current = run;
       last = evaluate(env, run.probs);
-      yield {type: 'done', rl: true, env: env.id, examples: run.starts, seconds: (performance.now() - started) / 1000,
+      yield {type: 'done', rl: true, env: env.id, shuffledTraps: run.shuffledTraps, examples: run.starts, seconds: (performance.now() - started) / 1000,
         loss: last.steps, metric: last.success, stopped, epochs_done: roundsDone, epochs, browser: true};
     } finally {
       optimizer.dispose();
+      everySquare.dispose();
       if (current !== run) try { built.forEach(item => (item.vars || []).forEach(v => v.dispose())); } catch { /* already gone */ }
     }
   }
@@ -208,15 +251,15 @@ const NeuroRL = (() => {
 
   function gridSVG(env, start, probs, showArrows) {
     const parts = [];
-    for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) {
-      const goal = isGoal(env, r, c), trap = isTrap(env, r, c);
-      const fill = goal ? '#d4f3c8' : trap ? '#ffd3d0' : (r + c) % 2 ? '#f3efff' : '#fffdf8';
+    for (let r = 0; r < env.size; r++) for (let c = 0; c < env.size; c++) {
+      const goal = isGoal(env, r, c), trap = isTrap(env, r, c), wall = isWall(env, r, c);
+      const fill = goal ? '#d4f3c8' : trap ? '#ffd3d0' : wall ? '#8b819e' : (r + c) % 2 ? '#f3efff' : '#fffdf8';
       parts.push(`<rect class="rl-cell" x="${c * CELL + 1.5}" y="${r * CELL + 1.5}" width="${CELL - 3}" height="${CELL - 3}" rx="8" fill="${fill}"/>`);
       const [x, y] = center([r, c]);
       if (goal) parts.push(`<path class="rl-goal" transform="translate(${x} ${y})" fill="#ffd84a" d="M0 -16L4.6 -5.5L16 -4.3L7.5 3.3L10 14.5L0 8.7L-10 14.5L-7.5 3.3L-16 -4.3L-4.6 -5.5Z"/>`);
       if (trap) parts.push(`<path class="rl-trap" transform="translate(${x} ${y})" fill="#f2796f" d="M-15 12L-9 -8L-4 4L0 -12L4 4L9 -8L15 12Z"/>`);
-      if (showArrows && !goal && !trap) {
-        const row = probs[square(r, c)], best = row.indexOf(Math.max(...row));
+      if (showArrows && !goal && !trap && !wall) {
+        const row = probs[square(env, r, c)], best = row.indexOf(Math.max(...row));
         parts.push(`<text class="rl-arrow" x="${x}" y="${y + 8}" text-anchor="middle" opacity="${(0.3 + 0.7 * row[best]).toFixed(2)}">${MOVES[best].arrow}</text>`);
       }
     }
@@ -230,8 +273,8 @@ const NeuroRL = (() => {
       <path class="rl-mouth" d="M-5 1q5 5 10 0" fill="none" stroke="#2b2438" stroke-width="2.2" stroke-linecap="round"/>
       <path d="M-10 12v5m20-5v5" stroke="#2b2438" stroke-width="3" stroke-linecap="round"/>
     </g>`);
-    return `<svg class="rl-grid" viewBox="-2 -34 ${SIZE * CELL + 4} ${SIZE * CELL + 38}" role="img"
-      aria-label="${escapeHTML(env.name)}: a ${SIZE} by ${SIZE} grid. The robot starts in row ${start[0] + 1}, column ${start[1] + 1}.">${parts.join('')}</svg>`;
+    return `<svg class="rl-grid" viewBox="-2 -34 ${env.size * CELL + 4} ${env.size * CELL + 38}" role="img"
+      aria-label="${escapeHTML(env.name)}: a ${env.size} by ${env.size} grid with ${env.traps.length ? env.traps.length + ' traps' : 'no traps'}. The robot starts in row ${start[0] + 1}, column ${start[1] + 1}.">${parts.join('')}</svg>`;
   }
 
   function render() {
@@ -247,7 +290,7 @@ const NeuroRL = (() => {
         <button type="button" class="rl-replay" id="rlReplay">▶ Watch again</button>
         <label class="rl-toggle"><input type="checkbox" id="rlArrows" ${arrows ? 'checked' : ''}> Show what the robot learned</label>
       </div>
-      <p class="rl-legend">Each arrow is the move the robot likes best on that square. Darker means more sure.</p>
+      <p class="rl-legend">Each arrow is the move the robot likes best on that square. Darker means more sure.${current.shuffledTraps ? ' The traps were shuffled for this training run. Train again to shuffle them.' : ''}</p>
     </div>`;
     $('#rlReplay').addEventListener('click', walk);
     $('#rlArrows').addEventListener('change', render);
@@ -367,9 +410,9 @@ const NeuroRL = (() => {
     const t = spec.training, env = ENVIRONMENTS[spec.dataset];
     const extras = [['weight_decay', t.weight_decay], ['momentum', t.momentum], ['nesterov', t.nesterov]]
       .filter(([, value]) => value).map(([key, value]) => `, ${key}=${JSON.stringify(value)}`).join('');
-    return ['', `# ${env?.name ?? 'Gridworld'}: ${SIZE} x ${SIZE} squares, 4 moves (up, down, left, right)`,
+    return ['', `# ${env?.name ?? 'Gridworld'}: ${env?.size ?? 7} x ${env?.size ?? 7} squares, 4 moves (up, down, left, right)`,
       '# Reaching the star gives +1' + (env?.traps.length ? ', a trap gives -1' : '') + ', every move costs 0.02.',
-      'import gridworld', `env = gridworld.make(${JSON.stringify(spec.dataset)})`,
+      'import gridworld', `env = gridworld.make(${JSON.stringify(spec.dataset)}${t.random_traps && env?.randomTraps ? ', random_traps=True' : ''})` + (t.random_traps && env?.randomTraps ? '     # new traps every time you train' : ''),
       `optimizer = torch.optim.${t.optimizer}(model.parameters(), lr=${t.learning_rate}${extras})`,
       '', '# When Train is clicked',
       `for round_number in range(${t.epochs}):`,
@@ -377,7 +420,7 @@ const NeuroRL = (() => {
       `    for game in range(${t.episodes ?? DEFAULT_EPISODES}):          # play some games`,
       '        state, done, rewards = env.reset(), False, []',
       '        while not done:',
-      '            scores = model(nn.functional.one_hot(torch.tensor(state), 25).float())',
+      '            scores = model(torch.tensor(state))',
       '            dist = torch.distributions.Categorical(logits=scores)',
       '            move = dist.sample()                      # good moves are more likely',
       '            states.append(state); moves.append(move)',
@@ -390,7 +433,7 @@ const NeuroRL = (() => {
       '        gains += returns',
       '    gains = torch.tensor(gains)',
       '    advantage = (gains - gains.mean()) / (gains.std() + 1e-8)',
-      '    scores = model(nn.functional.one_hot(torch.tensor(states), 25).float())',
+      '    scores = model(torch.tensor(states))',
       '    log_probs = torch.log_softmax(scores, dim=1)',
       '    chosen = log_probs[range(len(moves)), torch.stack(moves)]',
       '    loss = -(chosen * advantage).mean()',
@@ -398,7 +441,7 @@ const NeuroRL = (() => {
   }
 
   return {
-    ENVIRONMENTS, DATASETS, SIZE, MOVES, icon, art, WORDING, DEFAULT_EPISODES, DEFAULT_DISCOUNT,
+    ENVIRONMENTS, DATASETS, INPUTS, MOVES, shuffled, solvable, icon, art, WORDING, DEFAULT_EPISODES, DEFAULT_DISCOUNT,
     train, checkShapes, forget, render, walk, nextStart, stopWalk, relabel, pythonLines,
     current: () => current, _internals: {greedyGame, evaluate, startSquares, move}
   };

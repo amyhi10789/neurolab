@@ -655,14 +655,13 @@ dialog.pp-page:focus { outline: none }
             <button type="button" class="pp-pill" id="ppPickPhoto" hidden>Choose a photo…</button>
             <input type="file" id="ppFile" accept="image/*" hidden>
           </div>
-          <p class="pp-hint" id="ppPictureHint"></p>
         </fieldset>
         <label class="pp-field"><span>Bio</span>
           <textarea id="ppBio" maxlength="${BIO_LIMIT}" rows="3" placeholder="What do you like to build?"></textarea>
           <p class="pp-hint"><span id="ppCount">0</span>/${BIO_LIMIT}. Leave out your real name, school, address, email and phone number.</p>
         </label>
         <label class="pp-check"><input type="checkbox" id="ppVisible" checked>
-          <span>Let people find my profile when they search for my username<br><span class="pp-hint">Anyone can see your picture, bio and published projects. Turn this off to hide your profile.</span></span></label>
+          <span>Let people find my profile when they search for my username</span></label>
         <p class="pp-error" id="ppError" role="alert" hidden></p>
         <div class="pp-actions">
           <button type="button" id="ppViewMine">View my profile</button>
@@ -734,9 +733,6 @@ dialog.pp-page:focus { outline: none }
     for (const pill of editor.querySelectorAll('[data-avatar]')) pill.setAttribute('aria-checked', String(pill.dataset.avatar === draft.avatar));
     $e('#ppPickPhoto').hidden = !(draft.avatar === 'photo' || draft.photo);
     $e('#ppPickPhoto').textContent = draft.photo ? 'Change photo…' : 'Choose a photo…';
-    $e('#ppPictureHint').textContent = draft.avatar === 'photo'
-      ? 'Your photo is shrunk to a small square. Pick one that’s okay for anyone to see.'
-      : 'Your coach’s face. Click the character in the Training lab to change its look.';
   }
 
   async function openEditor() {

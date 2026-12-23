@@ -61,7 +61,8 @@ def snapshot(project):
                     optimizer = raw.get('optimizer', 'Adam')
                     if dataset and dataset not in DATASETS[task] or optimizer not in ('Adam', 'AdamW', 'SGD', 'RMSprop'):
                         raise ValueError()
-                    block.update(dataset=dataset or None, optimizer=optimizer, nesterov=bool(raw.get('nesterov')))
+                    block.update(dataset=dataset or None, optimizer=optimizer, nesterov=bool(raw.get('nesterov')),
+                                 random_traps=bool(raw.get('random_traps')))
                 blocks.append(block)
             if blocks:
                 stacks.append(dict(x=number(stack['x']), y=number(stack['y']), blocks=blocks))

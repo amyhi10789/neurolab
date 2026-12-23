@@ -139,8 +139,8 @@ const SAMPLE_MODELS = {
   },
   rl: {
     title: 'Sample: Gridworld robot', dataset: 'gridworld',
-    training: { learning_rate: .02, epochs: 100, episodes: 20, discount: .95 },
-    layers: [['linear', { in_features: 25, out_features: 16 }], ['relu'], ['linear', { in_features: 16, out_features: 4 }]]
+    training: { learning_rate: .02, epochs: 150, episodes: 30, discount: .97 },
+    layers: [['linear', { in_features: 2, out_features: 32 }], ['relu'], ['linear', { in_features: 32, out_features: 32 }], ['relu'], ['linear', { in_features: 32, out_features: 4 }]]
   }
 };
 
@@ -250,7 +250,7 @@ function selectTask(taskKey, saved = null, community = null) {
   state.defaults = {
     dataset: null,
     learning_rate: saved?.training?.learning_rate ?? (taskKey === 'rl' ? .02 : .001),
-    epochs: saved?.training?.epochs ?? (taskKey === 'rl' ? 100 : 20),
+    epochs: saved?.training?.epochs ?? (taskKey === 'rl' ? 150 : 20),
     ...(taskKey === 'image' && {batch_size: saved?.training?.batch_size ?? DEFAULT_BATCH_SIZE}),
     ...(taskKey === 'rl' && {episodes: saved?.training?.episodes ?? NeuroRL.DEFAULT_EPISODES, discount: saved?.training?.discount ?? NeuroRL.DEFAULT_DISCOUNT}),
     optimizer: saved?.training?.optimizer || 'Adam'
@@ -447,6 +447,7 @@ function modelJSON() {
   if (state.task === 'image') training.batch_size = batch_size ?? DEFAULT_BATCH_SIZE;
   if (state.task === 'rl') {
     training.episodes = settings.episodes ?? NeuroRL.DEFAULT_EPISODES;
+    if (dataset === 'traps') training.random_traps = !!settings.random_traps;
     if (state.mode === 'advanced') training.discount = settings.discount ?? NeuroRL.DEFAULT_DISCOUNT;
   }
   return {
@@ -723,7 +724,7 @@ function bindEvents() {
     if (!help) return;
     const dataset = findDataset(help.dataset.datasetHelp);
     const inputs = state.task === 'image' ? (dataset.inputs === 1 ? 'image channel' : 'image channels')
-      : state.task === 'rl' ? 'inputs (one for each square)' : 'input features';
+      : state.task === 'rl' ? 'inputs (the robot’s row and column)' : 'input features';
     const outputs = state.task === 'rl' ? '4 moves (up, down, left, right)'
       : dataset.outputs === 1 ? '1 output' : `${dataset.outputs} classes`;
     showHelp(help, dataset.name, `${dataset.description}

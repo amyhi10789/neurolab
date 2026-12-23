@@ -2851,6 +2851,17 @@ body:has(#settingsPage:not([hidden])) :is(.app-shell, #taskModal, #emailBanner) 
 #modeHelp { align-self: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid #d8cfe4; background: #fff; color: #7756b4; font-size: 12px; font-weight: 850; cursor: pointer }
 #modeHelp:hover { background: #eee8f7 }
 
+@media (max-width: 720px) {
+  .topbar .project-menu { gap: 4px }
+  #modeToggle { padding: 2px }
+  #modeToggle button { padding: 4px 6px; font-size: 12px; line-height: 1.2 }
+}
+
+@media (max-width: 445px) {
+  #modeToggle { flex-direction: column; border-radius: 14px }
+  #modeToggle button { width: 100%; padding: 3px 6px }
+}
+
 /* Advanced layer options */
 .model-block .parameter input[type="checkbox"] { width: 20px; height: 20px; padding: 0; appearance: auto; accent-color: #7756b4; cursor: pointer }
 

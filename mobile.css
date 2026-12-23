@@ -100,7 +100,8 @@
 /* ---- Home page: policy links under the cards, not beside them ---- */
 @media (max-width: 790px) {
   html body #taskModal.active:not([hidden]) { display: flex !important; flex-direction: column !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: flex-start !important }
-  html body #taskModal > .task-modal { flex: 0 0 auto !important; width: min(490px, 100%) !important; max-width: 100% !important; margin-inline: auto !important }
+  html body #taskModal > .task-modal { flex: 0 0 auto !important; width: min(330px, calc(100% - 40px)) !important; max-width: 100% !important; margin-inline: auto !important }
+  html body #taskModal .task-options, html body #taskModal .community-section, html body #taskModal .community-projects { width: 100% !important; max-width: 100% !important; margin-inline: auto !important; box-sizing: border-box }
   html body #taskModal > .home-footer { position: static !important; inset: auto !important; transform: none !important; float: none !important; display: block !important;
     order: 99; flex: 0 0 auto !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 10px 16px 56px !important; text-align: center !important; grid-column: auto !important }
   html body .home-footer nav { display: flex !important; flex-wrap: wrap; justify-content: center; gap: 4px 16px; text-align: center }

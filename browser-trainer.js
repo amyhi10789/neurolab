@@ -391,7 +391,7 @@ const BrowserTrainer = (() => {
 
   // Check every layer against the data shape and count parameters, without making any tensors.
   // Throws ModelProblem for mistakes a student can fix, BrowserUnavailable for blocks only the server knows.
-  function plan(layers, inputShape, outputs, mode) {
+  function plan(layers, inputShape, outputs, mode, wording = {thing: 'dataset', per: 'per example'}) {
     if (!layers.length) throw new ModelProblem('Add at least one layer to train.');
     const ctx = {random: rng(SEED + 1)};
     let shape = inputShape;
@@ -405,7 +405,7 @@ const BrowserTrainer = (() => {
       return item;
     });
     if (shape.length !== 1 || shape[0] !== outputs) {
-      throw new ModelProblem(`The last layer outputs ${tupleText(shape)} but this dataset needs ${outputs} value${plural(outputs)} per example.`);
+      throw new ModelProblem(`The last layer outputs ${tupleText(shape)} but this ${wording.thing} needs ${outputs} value${plural(outputs)} ${wording.per}.`);
     }
     const total = built.reduce((sum, item) => sum + item.count, 0);
     if (mode === 'simple' && total > SIMPLE_LIMIT) {
@@ -420,9 +420,9 @@ const BrowserTrainer = (() => {
 
   // The same checks the server's /validate runs, with no data and no TensorFlow.js needed.
   // inputShape is [features] for a list of numbers or [channels, height, width] for an image.
-  function checkShapes(spec, inputShape, outputs) {
+  function checkShapes(spec, inputShape, outputs, wording) {
     try {
-      plan(spec.model, inputShape, outputs, spec.mode);
+      plan(spec.model, inputShape, outputs, spec.mode, wording);
       return {ok: true};
     } catch (error) {
       if (error instanceof ModelProblem) return {ok: false, message: error.message};
@@ -698,6 +698,8 @@ const BrowserTrainer = (() => {
   return {
     BrowserUnavailable, ModelProblem, checkShapes, train, predict, predictSample, loadTF: loadScripts, loadDataset,
     useBackend,
+    // Used by rl.js (reinforcement learning), which trains with the same layers, optimizers and checks.
+    kit: {plan, forwardAll, makeOptimizer, validateTraining, rng, ModelProblem},
     forget() { disposeRun(current); current = null; },
     ready: () => !!current,
     _internals: {plan, forwardAll, makeOptimizer, current: () => current}   // used by the automated tests only

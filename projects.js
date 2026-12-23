@@ -60,7 +60,7 @@ function recentProjects() {
 }
 
 function nextProjectName(task) {
-  const prefix = {classification: 'Classification', regression: 'Regression', image: 'Image classifier'}[task];
+  const prefix = {classification: 'Classification', regression: 'Regression', image: 'Image classifier', rl: 'Robot'}[task];
   const titles = new Set([...projects.values()].map(project => project.title));
   let number = 1;
   while (titles.has(`${prefix} ${number}`)) number++;

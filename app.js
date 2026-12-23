@@ -31,11 +31,14 @@ const categoryMeta = {
 
 const blockCatalog = {
   control: {
-    name: 'Train model on', category: 'control', summary: 'Choose how to train your layers.',
+    get name() { return state.task === 'rl' ? 'Train robot in' : 'Train model on'; },
+    category: 'control', summary: 'Choose how to train your layers.',
     get signature() {
+      if (state.task === 'rl') return this.name + ' environment, rounds, games per round, step size, optimizer';
       return this.name + ' dataset, rounds, step size, optimizer' + (state.task === 'image' ? ', batch size' : '');
     },
     get help() {
+      if (state.task === 'rl') return 'To train, put this block right under “when Train clicked” and snap your layers inside it. Drag an environment into the blank slot. Each round, the robot plays some games, then your network changes so the moves that led to more reward become more likely. Games per round is how many games it plays before each change. Step size controls how much the network changes. The optimizer decides how to update the weights.';
       return 'To train, put this block right under “when Train clicked” and snap your layers inside it. Drag a dataset into the blank slot. Each round is one pass through the examples. Step size controls how much the model changes as it learns. The optimizer decides how to update the weights.' +
         (state.task === 'image' ? ' Batch size sets how many images the model sees before each update.' : '');
     }
@@ -87,7 +90,12 @@ const tasks = {
       { id: 'mnist', name: 'MNIST Digits', description: 'Recognize digits from 0 to 9 in 28 × 28 grayscale images.', size: 28, inputs: 1, outputs: 10 },
       { id: 'catsdogs', name: 'Cats vs Dogs', description: 'Predict whether a 64 × 64 color photo shows a cat or a dog. Try Flatten followed by Linear with 12,288 inputs and 2 outputs.', size: 64, inputs: 3, outputs: 2 }
     ]
-  }
+  },
+  // The robot task needs rl.js. Without that file the other three tasks still work.
+  ...(typeof NeuroRL !== 'undefined' && {rl: {
+    name: 'Reinforcement learning', icon: NeuroRL.icon, color: '#ffe3a3', description: 'Teach a robot to find its way across a grid by trial and error.', resultLabel: 'Success rate', chartLabel: 'Success rate',
+    datasets: NeuroRL.DATASETS
+  }})
 };
 
 
@@ -128,6 +136,11 @@ const SAMPLE_MODELS = {
     training: { learning_rate: .001, epochs: 5, batch_size: 64 },
     layers: [['conv2d', { in_channels: 1, out_channels: 4, kernel_size: 3 }], ['relu'], ['maxpool2d', { kernel_size: 2 }],
       ['flatten'], ['linear', { in_features: 676, out_features: 10 }]]
+  },
+  rl: {
+    title: 'Sample: Gridworld robot', dataset: 'gridworld',
+    training: { learning_rate: .02, epochs: 100, episodes: 20, discount: .95 },
+    layers: [['linear', { in_features: 25, out_features: 16 }], ['relu'], ['linear', { in_features: 16, out_features: 4 }]]
   }
 };
 
@@ -236,9 +249,10 @@ function selectTask(taskKey, saved = null, community = null) {
   $('#projectTitle').value = saved?.title ?? nextProjectName(taskKey);
   state.defaults = {
     dataset: null,
-    learning_rate: saved?.training?.learning_rate ?? .001,
-    epochs: saved?.training?.epochs ?? 20,
+    learning_rate: saved?.training?.learning_rate ?? (taskKey === 'rl' ? .02 : .001),
+    epochs: saved?.training?.epochs ?? (taskKey === 'rl' ? 100 : 20),
     ...(taskKey === 'image' && {batch_size: saved?.training?.batch_size ?? DEFAULT_BATCH_SIZE}),
+    ...(taskKey === 'rl' && {episodes: saved?.training?.episodes ?? NeuroRL.DEFAULT_EPISODES, discount: saved?.training?.discount ?? NeuroRL.DEFAULT_DISCOUNT}),
     optimizer: saved?.training?.optimizer || 'Adam'
   };
   $('#chartMetric').value = 'loss';
@@ -248,6 +262,7 @@ function selectTask(taskKey, saved = null, community = null) {
   $('#taskIcon').innerHTML = task.icon;
   $('#primaryMetricLabel').textContent = task.resultLabel;
   $('#chartMetric').options[1].textContent = task.chartLabel;
+  if (typeof NeuroRL !== 'undefined') NeuroRL.relabel(taskKey);
   $('#blockSearch').value = '';
   resetResults();
   updateSharing();
@@ -274,9 +289,10 @@ const playIcon = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2l7 4-
 function renderCategories() {
   $('#categoryRail').innerHTML = categories().map(key => {
     const meta = categoryMeta[key];
-    return `<button class="category-button" type="button" data-category="${key}" title="${meta.label}">
+    const label = key === 'datasets' && state.task === 'rl' ? 'Environments' : meta.label;
+    return `<button class="category-button" type="button" data-category="${key}" title="${label}">
       <span class="category-dot" style="--dot:${meta.color}">${meta.icon}</span>
-      <span>${meta.label}</span>
+      <span>${label}</span>
     </button>`;
   }).join('');
 }
@@ -291,10 +307,11 @@ function renderLibrary() {
   const groups = categories().map(category => {
     const meta = categoryMeta[category];
     if (category === 'datasets') {
+      const groupName = state.task === 'rl' ? 'Environments' : 'Datasets';
       const datasets = tasks[state.task].datasets.filter(d =>
-        `${meta.label} ${d.name}`.toLowerCase().includes(query));
+        `${meta.label} ${groupName} ${d.name}`.toLowerCase().includes(query));
       if (!datasets.length) return '';
-      return `<section id="group-datasets"><h3>Datasets</h3>
+      return `<section id="group-datasets"><h3>${groupName}</h3>
         ${datasets.map(d => datasetHTML(d, true)).join('')}</section>`;
     }
     const blocks = Object.entries(blockCatalog).filter(([, block]) =>
@@ -428,6 +445,10 @@ function modelJSON() {
   const training = { learning_rate, epochs, optimizer };
   if (state.mode === 'advanced') Object.assign(training, optimizerExtras(settings));   // Simple mode keeps PyTorch's defaults
   if (state.task === 'image') training.batch_size = batch_size ?? DEFAULT_BATCH_SIZE;
+  if (state.task === 'rl') {
+    training.episodes = settings.episodes ?? NeuroRL.DEFAULT_EPISODES;
+    if (state.mode === 'advanced') training.discount = settings.discount ?? NeuroRL.DEFAULT_DISCOUNT;
+  }
   return {
     project: $('#projectTitle').value,
     task: state.task,
@@ -469,9 +490,11 @@ function pytorchCode() {
   lines.push(')');
   if (!issue) {
     if (model.at(-1).type === 'Softmax') {
-      lines.push('', '# CrossEntropyLoss needs raw scores. Save Softmax for predictions.',
+      lines.push('', task === 'rl' ? '# The policy gradient needs raw scores. Softmax is applied when choosing a move.'
+        : '# CrossEntropyLoss needs raw scores. Save Softmax for predictions.',
         'model = model[:-1]');
     }
+    if (task === 'rl') return [...lines, ...NeuroRL.pythonLines(modelJSON())].join('\n');
     lines.push('', '# ' + findDataset(dataset).name + ' — run from the NeuroLab repository',
       'import datasets', 'x, y, *_ = datasets.load(' + pythonValue(dataset) + ')',
       'data = torch.utils.data.TensorDataset(x, y)',
@@ -567,6 +590,7 @@ function resetResults() {
   state.training = false;
   state.hasResults = false;
   state.run = null;
+  if (typeof NeuroRL !== 'undefined') NeuroRL.forget();
   $('#testInputs').hidden = true;
   $('#testFields').replaceChildren();
   clearProbabilities();
@@ -698,8 +722,10 @@ function bindEvents() {
     const help = event.target.closest('[data-dataset-help]');
     if (!help) return;
     const dataset = findDataset(help.dataset.datasetHelp);
-    const inputs = state.task === 'image' ? (dataset.inputs === 1 ? 'image channel' : 'image channels') : 'input features';
-    const outputs = dataset.outputs === 1 ? '1 output' : `${dataset.outputs} classes`;
+    const inputs = state.task === 'image' ? (dataset.inputs === 1 ? 'image channel' : 'image channels')
+      : state.task === 'rl' ? 'inputs (one for each square)' : 'input features';
+    const outputs = state.task === 'rl' ? '4 moves (up, down, left, right)'
+      : dataset.outputs === 1 ? '1 output' : `${dataset.outputs} classes`;
     showHelp(help, dataset.name, `${dataset.description}
       <div class="dataset-details">${dataset.inputs} ${inputs} · ${outputs}</div>`);
   }
@@ -889,6 +915,7 @@ init();
 
 (() => {
   const menu = document.getElementById('mobileProjectMenu');
+  if (!menu) return;   // this page has no phone menu
   const content = menu.querySelector('.mobile-menu-content');
   const modes = menu.querySelector('.mobile-mode-row');
   const phone = matchMedia('(max-width: 720px)');

@@ -14,12 +14,13 @@ import signup_registry as registry
 
 router = APIRouter(prefix='/community')
 DATASETS = {'classification': ('iris', 'penguins', 'titanic'),
-            'regression': ('housing', 'students', 'pizza'), 'image': ('mnist', 'catsdogs')}
+            'regression': ('housing', 'students', 'pizza'), 'image': ('mnist', 'catsdogs'),
+            'rl': ('gridworld', 'traps')}
 BLOCKS = set('train control linear identity flatten unflatten conv2d convtranspose2d relu leakyrelu '
              'sigmoid tanh softmax gelu elu maxpool2d avgpool2d adaptiveavgpool2d batchnorm1d '
              'batchnorm2d layernorm dropout dropout2d'.split())
 NUMBERS = set('in_features out_features dim in_channels out_channels kernel_size stride padding '
-              'negative_slope alpha num_features normalized_shape p epochs batch_size learning_rate weight_decay momentum'.split())
+              'negative_slope alpha num_features normalized_shape p epochs batch_size learning_rate weight_decay momentum episodes discount'.split())
 
 
 def snapshot(project):

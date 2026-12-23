@@ -197,7 +197,8 @@ function controlHTML(settings, menu = '') {
       <button type="button" class="help" ${palette ? 'data-palette-help' : 'data-block-help'}="control" aria-label="Explain training controls">?</button>
     </div>
     <div class="dataset-slot" ${palette ? '' : `data-control-id="${escapeHTML(settings.id)}"`}>
-      ${dataset ? datasetHTML(dataset) : palette ? '' :
+      ${dataset ? datasetHTML(dataset) : palette ? '' : state.task === 'rl' ?
+        '<button type="button" class="empty-slot" aria-label="Choose an environment" title="Drag an environment here or click to browse environments"></button>' :
         '<button type="button" class="empty-slot" aria-label="Choose a dataset" title="Drag a dataset here or click to browse datasets"></button>'}
     </div>
     <div class="control-fields">
@@ -218,6 +219,15 @@ function controlHTML(settings, menu = '') {
         <span>Batch size <button type="button" class="help setting-help" data-explain="batch" aria-label="Explain batch size">?</button></span>
         <input aria-label="Batch size" data-setting="batch_size" type="number" min="1" max="256" step="1" required ${state.mode === 'simple' ? 'disabled title="Switch to Advanced mode to change the batch size"' : ''} value="${escapeHTML(settings.batch_size ?? DEFAULT_BATCH_SIZE)}">
       </div>` : ''}
+      ${state.task === 'rl' ? `
+      <div class="setting-field">
+        <span>Games per round <button type="button" class="help setting-help" data-explain="episodes" aria-label="Explain games per round">?</button></span>
+        <input aria-label="Games per round" data-setting="episodes" type="number" min="1" max="200" step="1" required value="${escapeHTML(settings.episodes ?? NeuroRL.DEFAULT_EPISODES)}">
+      </div>
+      ${palette || state.mode !== 'advanced' ? '' : `<div class="setting-field">
+        <span>Discount <button type="button" class="help setting-help" data-explain="discount" aria-label="Explain discount">?</button></span>
+        <input aria-label="Discount" data-setting="discount" type="number" min="0" max="1" step="any" required value="${escapeHTML(settings.discount ?? NeuroRL.DEFAULT_DISCOUNT)}">
+      </div>`}` : ''}
       ${palette || state.mode !== 'advanced' ? '' : advancedOptimizerHTML(settings)}
     </div>
     ${menu}
@@ -231,6 +241,15 @@ function bindTraining() {
   function explainSetting(event) {
     const button = event.target.closest('.setting-help');
     if (!button) return;
+    if (button.dataset.explain === 'episodes') {
+      return showHelp(button, 'Games per round', 'In each round the robot plays this many games with its current network, then learns from how they went.<p>More games give the network a clearer picture of what works, but each round takes longer. Try 10, then 40.</p>');
+    }
+    if (button.dataset.explain === 'discount') {
+      return showHelp(button, 'Discount', 'The discount says how much the robot cares about rewards that come later. A number close to 1 means a far-away star still counts a lot. A number close to 0 means the robot only cares about what happens in the next move or two.<p>Try 0.5, then 0.99.</p>');
+    }
+    if (button.dataset.explain === 'rounds' && state.task === 'rl') {
+      return showHelp(button, 'Rounds', 'One round means the robot plays a batch of games, then your network changes a little so the moves that earned more reward become more likely.<p>The robot usually needs a few dozen rounds to find the star. Watch the success rate climb on the graph.</p>');
+    }
     if (button.dataset.explain === 'rounds') {
       return showHelp(button, 'Rounds', 'One round means practicing with every training example once.<p>More rounds give the model more time to learn. Too many can make it memorize the examples and do worse on new ones.</p><p>Try 5 rounds, then 20. Which works better on the test?</p>');
     }
@@ -278,12 +297,13 @@ function bindTraining() {
   $('#blockList').addEventListener('change', updateSetting);
   $('#networkColumn').addEventListener('change', updateSetting);
   $('#nextExample').addEventListener('click', () => {
+    if (state.run?.rl) return NeuroRL.nextStart();
     state.example = (state.example + 1) % state.run.examples.length;
     fillExample();
     say(state.run.image ? 'New image ready! Press Test to see my prediction.' : 'New example ready! Press Test to see my prediction.');
   });
   $('#testInputs').addEventListener('submit', event => { event.preventDefault(); testModel(); });
-  $('#testInputs').addEventListener('input', () => { clearProbabilities(); say('Press Test to try those values!'); });
+  $('#testInputs').addEventListener('input', () => { if (state.run?.rl) return; clearProbabilities(); say('Press Test to try those values!'); });
 }
 
 function say(message) {
@@ -299,9 +319,10 @@ function trainingIssue() {
   if (state.stacks[0].blocks[0].type !== 'train') return 'Move “when Train clicked” to the top of your stack.';
   const controls = state.stacks[0].blocks.filter(block => block.type === 'control');
   if (controls.length !== 1 || controls[0] !== state.stacks[0].blocks[1]) {
-    return 'Snap one orange “Train model on” block directly under the Train event.';
+    return `Snap one orange “${blockCatalog.control.name}” block directly under the Train event.`;
   }
-  if (!findDataset(controls[0].dataset)) return 'Drag a block from Datasets into the blank slot on the orange block.';
+  if (!findDataset(controls[0].dataset)) return state.task === 'rl' ? 'Drag a block from Environments into the blank slot on the orange block.'
+    : 'Drag a block from Datasets into the blank slot on the orange block.';
   if (!modelLayers().length) return 'Snap a layer into the orange opening.';
   return '';
 }
@@ -325,7 +346,8 @@ function showSetupHint() {
   if (state.training || state.hasResults) return;
   const issue = trainingIssue();
   if (issue) return say(issue);
-  say(`Ready to try ${findDataset(trainingSettings().dataset).name}? Press Train model!`);
+  say(state.task === 'rl' ? `Ready to train your robot in the ${findDataset(trainingSettings().dataset).name}? Press Train model!`
+    : `Ready to try ${findDataset(trainingSettings().dataset).name}? Press Train model!`);
   liveShapeCheck();
 }
 
@@ -361,6 +383,11 @@ function browserTrainable() {
 // Ask whether the layers fit the dataset. Nothing is trained or downloaded.
 // Models are checked right here when the browser can train them; anything else is checked by the backend.
 async function checkShapes(signal) {
+  if (state.task === 'rl') {
+    // The robot's network always sees 25 squares and scores 4 moves. Nothing is downloaded to check that.
+    if (!browserTrainable()) return {ok: false, message: 'Reinforcement learning trains in your browser, but TensorFlow.js did not load. Check your connection and reload the page.'};
+    return NeuroRL.checkShapes(modelJSON());
+  }
   if (browserTrainable()) {
     const dataset = findDataset(trainingSettings().dataset);
     try {
@@ -414,7 +441,7 @@ function finishTraining(event) {
   state.hasResults = true;
   state.run = {id: event.run_id, examples: event.examples, images: event.images, actual: event.actual,
     names: event.class_names, fields: event.feature_names, image: state.task === 'image',
-    dataset: trainingSettings().dataset, browser: !!event.browser};
+    dataset: trainingSettings().dataset, browser: !!event.browser, rl: state.task === 'rl'};
   state.browserControl = null;
   $('#timeMetric').textContent = `${event.seconds.toFixed(1)}s`;
   $('#primaryMetric').textContent = state.task === 'regression'
@@ -432,6 +459,13 @@ function finishTraining(event) {
   state.example = 0;
   fillExample();
   $('#testInputs').hidden = false;
+  if (state.run.rl) {
+    $('#testInputs').hidden = false;
+    say(event.stopped ? `Stopped after ${event.epochs_done} of ${event.epochs} rounds. Watch what the robot learned so far!`
+      : 'Training complete! Watch the robot try its new skills.');
+    setTimeout(() => state.run?.rl && NeuroRL.walk(), 350);
+    return;
+  }
   say(!event.stopped ? 'Training complete! Try some inputs and test your model.'
     : event.epochs_done ? `Stopped after ${event.epochs_done} of ${event.epochs} epochs. You can still test this model.`
     : 'Stopped before the first epoch finished, so this model has barely learned. You can still test it.');
@@ -528,7 +562,7 @@ async function trainModel() {
       $('#progressText').textContent = 'Getting ready…';
       try {
         await BrowserTrainer.loadTF();
-        await BrowserTrainer.loadDataset(trainingSettings().dataset);
+        if (state.task !== 'rl') await BrowserTrainer.loadDataset(trainingSettings().dataset);
         inBrowser = true;
       } catch (error) {
         if (!(error instanceof BrowserTrainer.BrowserUnavailable)) throw error;   // otherwise: use the server
@@ -536,7 +570,8 @@ async function trainModel() {
       if (controller.signal.aborted) return;
     }
 
-    say('Training model…');
+    if (state.task === 'rl' && !inBrowser) throw new BackendError('Reinforcement learning trains in your browser, but TensorFlow.js did not load. Check your connection and try again.');
+    say(state.task === 'rl' ? 'The robot is practicing…' : 'Training model…');
     state.trainStart = performance.now();
     $('#progressText').textContent = 'Starting…';
     $('#runStatus').innerHTML = '<span></span> Training';
@@ -556,7 +591,9 @@ async function trainModel() {
       // Editing the blocks mid-run (resetResults) cancels the run.
       state.abort = {abort() { controller.abort(); control.cancel = true; }};
       try {
-        for await (const event of BrowserTrainer.train(modelJSON(), trainingSettings().dataset, control)) handle(event);
+        const events = state.task === 'rl' ? NeuroRL.train(modelJSON(), trainingSettings().dataset, control)
+          : BrowserTrainer.train(modelJSON(), trainingSettings().dataset, control);
+        for await (const event of events) handle(event);
       } catch (error) {
         if (error instanceof BrowserTrainer.ModelProblem) throw new BackendError(error.message);
         if (error instanceof BackendError || error.name === 'AbortError') throw error;
@@ -631,6 +668,7 @@ function fillExample() {
   clearProbabilities();
   const run = state.run;
   const fields = $('#testFields');
+  if (run.rl) return NeuroRL.render();
   if (run.image) {
     fields.innerHTML = `<img id="samplePreview" alt="Test image ${state.example + 1} of ${run.examples.length}" src="${run.images[state.example]}">
       <p class="sample-count">Image ${state.example + 1} of ${run.examples.length}</p>`;
@@ -672,6 +710,7 @@ function describeTarget(run, value) {
 async function testModel() {
   const run = state.run;
   if (!state.hasResults || !run || !$('#testInputs').reportValidity()) return;
+  if (run.rl) return NeuroRL.walk();
   const body = {run_id: run.id};
   let known = false;                              // are these the untouched held-out example?
   if (run.image) {

@@ -620,6 +620,6 @@ app.mount('/fonts', StaticFiles(directory=ROOT / 'fonts'), name='fonts')
 def frontend(asset: str = 'index.html'):
     if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js', 'chat.js',
                      'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'profile.js', 'firebase-config.js',
-                     'browser-trainer.js', 'buddy.js', 'publicprofile.js', 'privacy.html', 'terms.html', 'guidelines.html', 'legal.css'}:
+                     'browser-trainer.js', 'buddy.js', 'rl.js', 'publicprofile.js', 'privacy.html', 'terms.html', 'guidelines.html', 'legal.css'}:
         raise HTTPException(404)
     return FileResponse(ROOT / asset)

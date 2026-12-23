@@ -1,7 +1,7 @@
 /* Public profiles for NeuroLab.
-   - A search bar in the top right corner of every page: anyone can look up a username, signed in or not.
+   - A search bar in the top right corner of every page: anyone can look up a username or a published project's title, signed in or not.
    - A public profile page: picture, bio and published projects.
-   - A "Profile" tab in the account menu (between My projects and Account settings) to edit your own.
+   - A "Profile" tab at the top of the account menu to edit your own.
    Needs: buddy.js (coach faces), training.js (postJSON), projects.js (openCommunity), accounts.js (account).
    Load it after the other scripts: <script src="publicprofile.js?v=1"></script> */
 (function () {
@@ -42,7 +42,7 @@
 .pp-search { position: relative; display: flex; align-items: center }
 .pp-search > svg { position: absolute; left: 11px; width: 16px; height: 16px; stroke: var(--muted, #7d7490); fill: none;
   stroke-width: 2.4; stroke-linecap: round; pointer-events: none }
-.pp-search input { width: 176px; height: 38px; padding: 0 12px 0 33px; border: 1.5px solid var(--line, #e2dcef); border-radius: 999px;
+.pp-search input { width: 208px; height: 38px; padding: 0 12px 0 33px; border: 1.5px solid var(--line, #e2dcef); border-radius: 999px;
   background: #fff; color: var(--ink, #2b2733); font: inherit; font-size: 13px; font-weight: 700 }
 .pp-search input:focus { outline: 3px solid #bda4ee; outline-offset: 1px; border-color: var(--violet, #7250ae) }
 .pp-search input::-webkit-search-cancel-button { display: none }
@@ -110,6 +110,44 @@ dialog.pp-dialog:focus { outline: none }
 .pp-search-dialog .pp-results { position: static; width: auto; max-height: 50vh; margin-top: 10px; box-shadow: none }
 .community-card .creator { cursor: pointer }
 .community-card .creator:hover { text-decoration: underline }
+
+dialog.pp-page { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  border-radius: 0; background: var(--paper, #fffdfa); color: var(--ink, #2b2733); overflow: auto }
+dialog.pp-page:not([open]) { display: none }
+dialog.pp-page:focus { outline: none }
+.pp-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 12px 22px;
+  background: var(--paper, #fffdfa); border-bottom: 1px solid var(--line, #e2dcef) }
+.pp-bar .account-actions { margin-left: auto }
+.pp-back { display: inline-flex; gap: 7px; align-items: center; padding: 9px 14px; border-radius: 999px; background: var(--mist, #f1ecff);
+  color: var(--violet, #7250ae); font-size: 14px; font-weight: 850 }
+.pp-back svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+.pp-back:hover { background: #e7dcff }
+.pp-back:focus-visible { outline: 3px solid #bda4ee; outline-offset: 2px }
+.pp-brand { display: inline-flex; gap: 8px; align-items: center; font-size: 18px; font-weight: 900 }
+.pp-brand img { width: 28px; height: 28px }
+.pp-main { max-width: 900px; margin: 0 auto; padding: 38px 24px 70px }
+.pp-main:focus { outline: none }
+.pp-hero { display: flex; gap: 30px; align-items: center }
+.pp-hero .pp-avatar { --s: 148px; border: 4px solid #fff; box-shadow: 0 0 0 3px #d9cdf3 }
+.pp-name { margin: 0; font-size: 34px; line-height: 1.15; overflow-wrap: anywhere }
+.pp-hero .pp-bio { margin: 10px 0 0; font-size: 17px; line-height: 1.5 }
+.pp-edit-own { margin-top: 16px; padding: 10px 18px; border-radius: 12px; background: var(--violet, #7250ae); color: #fff; font-size: 14px; font-weight: 850 }
+.pp-section-title { margin: 44px 0 16px; padding-top: 24px; border-top: 1px solid var(--line, #e2dcef); font-size: 20px }
+.pp-main .pp-projects { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px }
+.pp-main .pp-art svg { max-height: 104px }
+.pp-main .pp-card strong { font-size: 15px }
+.pp-main .pp-empty { padding: 44px 16px; font-size: 16px }
+.pp-main .pp-foot { margin-top: 40px }
+.pp-section { padding: 8px 10px 4px; color: var(--muted, #7d7490); font-size: 11px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase }
+.pp-tile { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; overflow: hidden; flex: none }
+.pp-tile svg { width: 120%; height: auto; fill: none }
+.pp-option > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+@media (max-width: 640px) {
+  .pp-bar { padding: 10px 14px } .pp-brand { display: none }
+  .pp-main { padding: 26px 16px 56px }
+  .pp-hero { flex-direction: column; text-align: center }
+  .pp-hero .pp-avatar { --s: 124px } .pp-name { font-size: 28px }
+}
 @media (max-width: 480px) { .pp-head, .pp-edit-top { flex-direction: column; text-align: center; align-items: center; padding-right: 0 } }
 @media (prefers-reduced-motion: reduce) { .pp-card:hover { transform: none } }`;
   document.head.append(css);
@@ -155,12 +193,8 @@ dialog.pp-dialog:focus { outline: none }
   }
   function restoreFocus(dialog) {
     dialog.addEventListener('close', () => {
-      if (opener?.isConnected && !document.querySelector('dialog.pp-dialog[open]')) opener.focus({preventScroll: true});
+      if (opener?.isConnected && !document.querySelector('dialog.pp-dialog[open], dialog.pp-page[open]')) opener.focus({preventScroll: true});
     });
-  }
-  // Content is rebuilt after a dialog opens, which drops focus. Put it back on the close button.
-  function settle(dialog) {
-    if (dialog.open && (document.activeElement === dialog || !dialog.contains(document.activeElement))) dialog.querySelector('.pp-close')?.focus({preventScroll: true});
   }
   const closeButton = dialog => {
     const button = document.createElement('button');
@@ -172,11 +206,40 @@ dialog.pp-dialog:focus { outline: none }
     return button;
   };
 
-  // ---- Public profile page ---------------------------------------------------------------
-  const view = makeDialog('ppView', 'Profile');
+  // ---- Public profile page: a full window in this tab, with its own place in the Back button ----------
+  const view = document.createElement('dialog');
+  view.id = 'ppView';
+  view.className = 'pp-page';
+  view.setAttribute('aria-label', 'Profile');
+  view.innerHTML = `<header class="pp-bar">
+      <button type="button" class="pp-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Back</button>
+      <span class="pp-brand"><img src="brain.svg" alt="">NeuroLab</span>
+      <div class="account-actions"></div>
+    </header>
+    <main class="pp-main" tabindex="-1"></main>`;
+  document.body.append(view);
+  const main = view.querySelector('.pp-main');
   restoreFocus(view);
-  let viewRequest = 0;
+  let viewRequest = 0, shown = '';
   const me = {user: null, name: '', profile: null};
+
+  // Back leaves the page the way the browser's Back button does. Nothing in the address changes.
+  let closing = false;
+  function closeProfile() {
+    if (history.state?.ppProfile) {
+      closing = true;                       // the step back below must close the page, whatever entry it lands on
+      setTimeout(() => { closing = false; }, 1000);
+      history.back();
+    } else view.close();
+  }
+  view.querySelector('.pp-back').onclick = closeProfile;
+  view.addEventListener('cancel', event => { event.preventDefault(); closeProfile(); });
+  window.addEventListener('popstate', () => {
+    const name = history.state?.ppProfile;
+    if (closing) { closing = false; view.close(); return; }
+    if (name) { if (!view.open || shown.toLowerCase() !== name.toLowerCase()) openProfile(name, true); }
+    else if (view.open) view.close();
+  });
 
   function projectCard(item) {
     const task = typeof tasks !== 'undefined' ? tasks[item.task] : null;
@@ -192,41 +255,58 @@ dialog.pp-dialog:focus { outline: none }
     return card;
   }
 
+  function settleView() {
+    if (!view.open) return;
+    const active = document.activeElement;
+    if (active === view || !view.contains(active)) view.querySelector('.pp-back').focus({preventScroll: true});
+  }
+
   function showMessage(text, retry) {
-    view.replaceChildren(closeButton(view));
+    main.replaceChildren();
     const p = document.createElement('p');
     p.className = 'pp-empty';
     p.textContent = text;
-    view.append(p);
+    main.append(p);
     if (retry) {
       const row = document.createElement('div');
       row.className = 'pp-actions';
       row.innerHTML = '<button type="button" class="pp-primary">Try again</button>';
       row.firstChild.onclick = retry;
-      view.append(row);
+      main.append(row);
     }
-    settle(view);
+    settleView();
   }
 
   function renderProfile(profile) {
-    view.replaceChildren(closeButton(view));
-    const head = document.createElement('div');
-    head.className = 'pp-head';
-    head.append(avatar(profile));
+    main.replaceChildren();
+    const own = me.name && me.name.toLowerCase() === profile.username.toLowerCase();
+    const hero = document.createElement('section');
+    hero.className = 'pp-hero';
+    hero.append(avatar(profile));
     const text = document.createElement('div');
-    const name = document.createElement('h2');
+    const name = document.createElement('h1');
+    name.className = 'pp-name';
     name.textContent = '@' + profile.username;
     view.setAttribute('aria-label', profile.username + '’s profile');
     const bio = document.createElement('p');
     bio.className = 'pp-bio' + (profile.bio ? '' : ' pp-muted');
     bio.textContent = profile.bio || 'This student hasn’t written a bio yet.';
     text.append(name, bio);
-    head.append(text);
-    const title = document.createElement('h3');
-    title.textContent = 'Published projects';
-    view.append(head, title);
+    if (own) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'pp-edit-own';
+      edit.textContent = 'Edit my profile';
+      edit.onclick = openEditor;
+      text.append(edit);
+    }
+    hero.append(text);
 
     const cards = (profile.projects || []).map(projectCard).filter(Boolean);
+    const heading = document.createElement('h2');
+    heading.className = 'pp-section-title';
+    heading.textContent = cards.length ? `Published projects (${cards.length})` : 'Published projects';
+    main.append(hero, heading);
     if (cards.length) {
       const grid = document.createElement('div');
       grid.className = 'pp-projects';
@@ -235,19 +315,18 @@ dialog.pp-dialog:focus { outline: none }
         const card = event.target.closest('[data-public-id]');
         if (card) openProject(card.dataset.publicId);
       };
-      view.append(grid);
+      main.append(grid);
     } else {
       const empty = document.createElement('p');
       empty.className = 'pp-empty';
       empty.textContent = 'No published projects yet. Check back later!';
-      view.append(empty);
+      main.append(empty);
     }
 
     const foot = document.createElement('div');
     foot.className = 'pp-foot';
-    if (me.name && me.name.toLowerCase() === profile.username.toLowerCase()) {
-      foot.innerHTML = '<span class="pp-muted">This is how others see you.</span><div class="pp-actions"><button type="button" class="pp-primary">Edit my profile</button></div>';
-      foot.querySelector('button').onclick = () => { view.close(); openEditor(); };
+    if (own) {
+      foot.innerHTML = '<span class="pp-muted">This is how other people see your profile.</span>';
     } else {
       foot.innerHTML = `<button type="button" class="pp-link">Report this profile</button>
         <div class="pp-report-choices" hidden><span>What’s the problem?</span>
@@ -268,12 +347,19 @@ dialog.pp-dialog:focus { outline: none }
         }
       };
     }
-    view.append(foot);
-    settle(view);
+    main.append(foot);
+    settleView();
   }
 
-  async function openProfile(username) {
+  async function openProfile(username, fromHistory = false) {
     const request = ++viewRequest;
+    shown = username;
+    if (!fromHistory) {
+      // One history entry per visit, so Back returns to where you were. Searching again from here replaces it.
+      const state = {...(history.state || {}), ppProfile: username};
+      if (view.open && history.state?.ppProfile) history.replaceState(state, '');
+      else history.pushState(state, '');
+    }
     const load = async () => {
       showMessage('Loading profile…');
       try {
@@ -286,13 +372,14 @@ dialog.pp-dialog:focus { outline: none }
         showMessage(missing ? 'We couldn’t find a profile with that username.' : friendly(err, 'Profiles are unavailable right now.'), missing ? null : load);
       }
     };
-    open(view);
     view.setAttribute('aria-label', 'Profile');
+    open(view);
+    view.scrollTop = 0;
     load();
   }
 
   function closeAll() {
-    for (const dialog of document.querySelectorAll('dialog.pp-dialog[open]')) dialog.close();
+    for (const dialog of document.querySelectorAll('dialog.pp-dialog[open], dialog.pp-page[open]')) dialog.close();
   }
 
   function openProject(id) {
@@ -310,13 +397,13 @@ dialog.pp-dialog:focus { outline: none }
     const form = document.createElement('form');
     form.className = 'pp-search';
     form.setAttribute('role', 'search');
-    form.innerHTML = `${magnifier}<input type="search" id="${id}-q" placeholder="Find a user" maxlength="21" autocomplete="off" autocapitalize="none" spellcheck="false"
-      aria-label="Search for a user by username" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list">
-      <ul class="pp-results" id="${id}-list" role="listbox" aria-label="Matching users" hidden></ul>`;
+    form.innerHTML = `${magnifier}<input type="search" id="${id}-q" placeholder="Find users or projects" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"
+      aria-label="Search for a user by username, or for a published project by title" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list">
+      <ul class="pp-results" id="${id}-list" role="listbox" aria-label="Matching users and projects" hidden></ul>`;
     const input = form.querySelector('input'), list = form.querySelector('ul');
-    let items = [], active = -1, timer = 0, controller = null, request = 0;
+    let entries = [], active = -1, timer = 0, controller = null, request = 0;
 
-    const clean = () => input.value.trim().replace(/^@/, '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 20);
+    const query = () => input.value.replace(/\s+/g, ' ').trim().replace(/^@/, '').slice(0, 40);
     function hide() {
       list.hidden = true;
       input.setAttribute('aria-expanded', 'false');
@@ -332,7 +419,7 @@ dialog.pp-dialog:focus { outline: none }
       list.append(li);
       list.hidden = false;
       input.setAttribute('aria-expanded', 'true');
-      items = [];
+      entries = [];
     }
     function highlight(index) {
       const options = [...list.querySelectorAll('[role=option]')];
@@ -343,59 +430,97 @@ dialog.pp-dialog:focus { outline: none }
         options[index].scrollIntoView({block: 'nearest'});
       } else input.removeAttribute('aria-activedescendant');
     }
-    function show(people) {
+    function heading(text) {
+      const li = document.createElement('li');
+      li.className = 'pp-section';
+      li.setAttribute('role', 'presentation');
+      li.textContent = text;
+      list.append(li);
+    }
+    function projectTile(item) {
+      const tile = document.createElement('span');
+      tile.className = 'pp-tile';
+      const task = typeof tasks !== 'undefined' ? tasks[item.task] : null;
+      if (task) {
+        tile.style.background = task.color;
+        tile.innerHTML = `<svg viewBox="0 0 170 120" aria-hidden="true">${typeof taskArt !== 'undefined' ? taskArt[item.task] || '' : ''}</svg>`;
+      }
+      return tile;
+    }
+    function show(people, projects) {
       list.replaceChildren();
-      items = people;
-      people.forEach((person, i) => {
+      entries = [];
+      const add = (entry, children, label) => {
         const li = document.createElement('li');
         li.className = 'pp-option';
-        li.id = `${id}-o${i}`;
+        li.id = `${id}-o${entries.length}`;
         li.setAttribute('role', 'option');
-        li.dataset.name = person.username;
-        const text = document.createElement('span');
-        text.textContent = '@' + person.username;
-        if (person.bio) {
-          const bio = document.createElement('small');
-          bio.textContent = person.bio;
-          text.append(bio);
-        }
-        li.append(avatar(person, 32), text);
+        li.setAttribute('aria-label', label);
+        li.dataset.index = entries.length;
+        li.append(...children);
         list.append(li);
-      });
+        entries.push(entry);
+      };
+      if (people.length) {
+        heading('People');
+        for (const person of people) {
+          const text = document.createElement('span');
+          text.textContent = '@' + person.username;
+          if (person.bio) {
+            const bio = document.createElement('small');
+            bio.textContent = person.bio;
+            text.append(bio);
+          }
+          add({kind: 'person', username: person.username}, [avatar(person, 32), text], 'User ' + person.username);
+        }
+      }
+      if (projects.length) {
+        heading('Projects');
+        for (const item of projects) {
+          if (!/^[a-f0-9]{64}$/.test(item.id)) continue;
+          const text = document.createElement('span');
+          text.textContent = item.title;
+          const by = document.createElement('small');
+          by.textContent = (item.username ? 'by @' + item.username + ' · ' : '') + (Number(item.count) || 0) + ' blocks';
+          text.append(by);
+          add({kind: 'project', id: item.id}, [projectTile(item), text], 'Project ' + item.title);
+        }
+      }
       list.hidden = false;
       input.setAttribute('aria-expanded', 'true');
       highlight(-1);
     }
     async function run() {
-      const q = clean();
+      const q = query();
       const mine = ++request;
       controller?.abort();
       if (q.length < MIN_SEARCH) {
-        if (q.length) note('Type at least 2 letters of a username.');
+        if (q.length) note('Type at least 2 letters to search.');
         else hide();
         return;
       }
       note('Searching…');
       controller = new AbortController();
       try {
-        const signal = AbortSignal.any ? AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) : controller.signal;
+        const signal = AbortSignal.any ? AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) : controller.signal;
         const result = await api('search', {q}, signal);
         if (mine !== request) return;
-        if (result.items.length) show(result.items);
-        else note('No users found. Check the spelling, or ask your friend for their exact username.');
+        if (result.items.length || result.projects?.length) show(result.items, result.projects || []);
+        else note('Nothing found. Check the spelling, or try fewer letters.');
       } catch (err) {
         if (mine !== request) return;
         note(friendly(err, 'Search is unavailable right now. Please try again in a moment.'));
       }
     }
-    function pick(name) {
+    function pick(entry) {
       hide();
       input.value = '';
-      onPick(name);
-      openProfile(name);
+      onPick();
+      if (entry.kind === 'project') openProject(entry.id);
+      else openProfile(entry.username);
     }
     input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
-    input.addEventListener('focus', () => { if (clean().length >= MIN_SEARCH && list.hidden) run(); });
+    input.addEventListener('focus', () => { if (query().length >= MIN_SEARCH && list.hidden) run(); });
     input.addEventListener('keydown', event => {
       const options = list.querySelectorAll('[role=option]');
       if (event.key === 'ArrowDown' && options.length) { event.preventDefault(); highlight((active + 1) % options.length); }
@@ -404,16 +529,18 @@ dialog.pp-dialog:focus { outline: none }
     });
     form.addEventListener('submit', event => {
       event.preventDefault();
-      const q = clean();
-      if (active >= 0 && items[active]) return pick(items[active].username);
-      if (items.length === 1) return pick(items[0].username);
-      if (q.length >= 3) return pick(q);
+      const q = query();
+      if (active >= 0 && entries[active]) return pick(entries[active]);
+      if (entries.length === 1) return pick(entries[0]);
+      const exact = entries.find(entry => entry.kind === 'person' && entry.username.toLowerCase() === q.toLowerCase());
+      if (exact) return pick(exact);
+      if (/^[A-Za-z0-9_]{3,20}$/.test(q) && !entries.length) return pick({kind: 'person', username: q});
       run();
     });
     list.addEventListener('pointerdown', event => event.preventDefault());   // keep focus in the box
     list.addEventListener('click', event => {
       const option = event.target.closest('[role=option]');
-      if (option) pick(option.dataset.name);
+      if (option && entries[option.dataset.index]) pick(entries[option.dataset.index]);
     });
     document.addEventListener('pointerdown', event => { if (!form.contains(event.target)) hide(); }, true);
     return {form, input, reset() { input.value = ''; hide(); }};
@@ -423,7 +550,7 @@ dialog.pp-dialog:focus { outline: none }
   let narrow = null;
   function narrowSearch() {
     if (!narrow) {
-      const dialog = makeDialog('ppSearchDialog', 'Find a user');
+      const dialog = makeDialog('ppSearchDialog', 'Find users or projects');
       dialog.classList.add('pp-search-dialog');
       restoreFocus(dialog);
       const search = createSearch(() => dialog.close());
@@ -442,8 +569,8 @@ dialog.pp-dialog:focus { outline: none }
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'pp-search-open';
-      button.setAttribute('aria-label', 'Find a user');
-      button.title = 'Find a user';
+      button.setAttribute('aria-label', 'Find users or projects');
+      button.title = 'Find users or projects';
       button.innerHTML = magnifier;
       button.onclick = narrowSearch;
       container.prepend(search.form, button);
@@ -465,9 +592,8 @@ dialog.pp-dialog:focus { outline: none }
     if (template) targets.push(template.content);
     for (const menu of targets) {
       if (menu.querySelector('.profile-edit')) continue;
-      const anchor = menu.querySelector('.my-projects');
-      if (anchor) anchor.after(menuButton());
-      else menu.querySelector('.settings-button')?.before(menuButton());
+      const anchor = menu.querySelector('.my-projects') || menu.querySelector('.settings-button');
+      anchor?.before(menuButton());                   // Profile goes on top, above My projects
     }
   }
   document.addEventListener('click', event => {
@@ -681,6 +807,9 @@ dialog.pp-dialog:focus { outline: none }
     event.stopPropagation();
     openProfile(match[1]);
   }, true);
+
+  // A reload keeps the browser's history entry, so a profile that was open comes back.
+  setTimeout(() => { if (history.state?.ppProfile && !view.open) openProfile(history.state.ppProfile, true); }, 900);
 
   window.neurolabProfiles = {open: openProfile, edit: openEditor};
 })();

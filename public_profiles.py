@@ -1,10 +1,13 @@
 """Public profiles: a picture, a short bio and the projects a student has published.
 
+Search also covers the titles of published projects. Those come from the gallery's own pages (12 per page),
+read in order and reused for a minute, so nothing extra has to be kept up to date.
+
 Everything here is stored in single documents, because the signup service can read and write individual
 documents but is not allowed to list collections:
 
   publicProfiles/{sha256(uid)}   bio, picture choice, hidden flag. Only this server writes it.
-  profileIndex/{prefix}          usernames that start with those 2 or 3 letters, so search can find them.
+  profileIndex/g-{two letters}   usernames containing those two letters, so search can match any part of a name.
   profileReports/{auto id}       one document per report, for a person to review in the Firebase console.
 
 Usernames still come from the existing usernames/{name} documents. Published projects come from the
@@ -14,7 +17,9 @@ import base64
 import hashlib
 import io
 import json
+import logging
 import re
+import threading
 import time
 from typing import Literal
 
@@ -36,6 +41,10 @@ HEX = re.compile(r'#[0-9a-f]{6}')
 # Emails, links, handles and anything that looks like a phone number.
 CONTACT = re.compile(r'@\w|https?:|www\.|\.(?:com|net|org|io|me|gg|tv|xyz)\b|(?:\d[\s().+-]*){7,}', re.I)
 SEARCH_LIMIT = 8
+PROJECT_SEARCH_LIMIT = 6
+CATALOG_SECONDS = 60          # how long the list of published titles is reused
+CATALOG_PAGES = 100           # pages of 12; the newest 1,200 published projects are searchable
+log = logging.getLogger(__name__)
 PROJECT_LIMIT = 24
 
 
@@ -163,18 +172,70 @@ class Query(BaseModel):
     q: str = Field(max_length=40)
 
 
+catalog = dict(at=0.0, items=[])
+catalog_lock = threading.Lock()
+
+
+def published_catalog():
+    """Every published project's card (newest first), read page by page and reused briefly."""
+    with catalog_lock:
+        if catalog['at'] and time.time() - catalog['at'] < CATALOG_SECONDS:
+            return catalog['items']
+        docs = community.collection()
+        cursor = (docs.document('latest').get(timeout=8).to_dict() or {}).get('head')
+        items, seen = [], set()
+        for _ in range(CATALOG_PAGES):
+            if not cursor or cursor in seen:
+                break
+            seen.add(cursor)
+            data = docs.document(cursor).get(timeout=8).to_dict() or {}
+            items.extend(item for item in data.get('items', []) if isinstance(item, dict))
+            cursor = data.get('next', '')
+        catalog.update(at=time.time(), items=items)
+        return items
+
+
+def search_titles(text):
+    needle = text.casefold()
+    if len(needle) < 2:
+        return []
+    word = re.compile(r'\b' + re.escape(needle))
+    hits = []
+    for item in published_catalog():
+        title = str(item.get('title', ''))
+        low = title.casefold()
+        if needle in low and item.get('id') and item.get('task'):
+            # Titles that start with it first, then ones with a word that starts with it, then the rest.
+            hits.append(((0 if low.startswith(needle) else 1 if word.search(low) else 2, low), item))
+    hits.sort(key=lambda hit: hit[0])
+    picked = [item for _, item in hits[:PROJECT_SEARCH_LIMIT]]
+    return [dict(id=item['id'], title=str(item['title']), task=item['task'], count=item.get('count', 0),
+                 username=item.get('username'))
+            for item in (community.credited(picked) if picked else [])]
+
+
 @router.post('/search')
 @registry.cloud_operation
 def search(query: Query):
-    q = re.sub(r'[^a-z0-9_]', '', query.q.casefold())[:20]
-    if len(q) < 2:
-        return dict(items=[])
-    db = database()
-    bucket = db.collection('profileIndex').document(q[:3]).get(timeout=8).to_dict() or {}
-    names = sorted({name for name in bucket.get('names', []) if name.startswith(q)})
-    names = ([q] if q not in names else []) + names      # the exact name first, even without a profile
-    names = sorted(names[:SEARCH_LIMIT + 4], key=lambda name: (name != q, name))
-    return dict(items=lookup(db, names, exact=q)[:SEARCH_LIMIT])
+    raw = ' '.join(query.q.split()).lstrip('@')
+    people = []
+    # Usernames have no spaces, so a query with spaces only looks for project titles.
+    q = raw.casefold() if re.fullmatch(r'[A-Za-z0-9_]{2,20}', raw) else ''
+    if q:
+        db = database()
+        bucket = db.collection('profileIndex').document('g-' + q[:2]).get(timeout=8).to_dict() or {}
+        matches = {name for name in bucket.get('names', []) if q in name}
+        # Best first: the exact name, then names that start with it, then names that contain it.
+        names = sorted(matches, key=lambda name: (name != q, not name.startswith(q), name))
+        if q not in matches:
+            names.insert(0, q)                   # the exact name works even if the index hasn't caught up
+        people = lookup(db, names[:SEARCH_LIMIT + 8], exact=q)[:SEARCH_LIMIT]
+    try:
+        projects = search_titles(raw)
+    except Exception:                            # people search should still work if titles can't be read
+        log.exception('Project title search failed')
+        projects = []
+    return dict(items=people, projects=projects)
 
 
 class Who(BaseModel):
@@ -220,10 +281,15 @@ def mine(session: profiles.Session):
     user = profiles.current_user(session)
     db = database()
     name = current_name(db, user)
-    data = profile_ref(db, user.uid).get(timeout=8).to_dict() or {}
+    data = ensure_profile(db, user.uid, name, profile_ref(db, user.uid).get(timeout=8).to_dict() or {})
     result = present(name, data, {})
-    result.update(saved=bool(data), visible=not data.get('hidden', False))
+    result.update(saved=customized(data), visible=not data.get('hidden', False))
     return result
+
+
+def customized(data):
+    # True once the student has set something up (an automatic default profile doesn't count).
+    return bool(data.get('custom') or data.get('bio') or data.get('photo'))
 
 
 class Save(profiles.Session):
@@ -233,11 +299,31 @@ class Save(profiles.Session):
     visible: bool = True
 
 
+def grams(name):
+    lowered = name.lower()
+    return {lowered[i:i + 2] for i in range(len(lowered) - 1)}
+
+
 def index_names(db, name, add):
+    """Add or remove a username under every pair of letters it contains, e.g. 'robot' -> ro, ob, bo, ot."""
     change = firestore.ArrayUnion if add else firestore.ArrayRemove
     lowered = name.lower()
-    for prefix in {lowered[:2], lowered[:3]}:
-        db.collection('profileIndex').document(prefix).set({'names': change([lowered])}, merge=True)
+    for gram in grams(lowered):
+        db.collection('profileIndex').document('g-' + gram).set({'names': change([lowered])}, merge=True)
+
+
+def ensure_profile(db, uid, name, data):
+    """Everyone is findable by username until they hide their profile. Called when someone logs in."""
+    ref = profile_ref(db, uid)
+    if not data:
+        data = dict(username=name, bio='', avatar='coach', photo='', hidden=False, custom=False)
+        ref.set(dict(data, updated=firestore.SERVER_TIMESTAMP))
+        index_names(db, name, True)
+    elif data.get('username') != name and not data.get('hidden'):
+        ref.set({'username': name}, merge=True)        # they changed their username
+        index_names(db, name, True)
+        data = dict(data, username=name)
+    return data
 
 
 @router.post('/save')
@@ -251,7 +337,7 @@ def save(request: Save):
     if request.avatar == 'photo' and not photo:
         raise HTTPException(400, 'Choose a picture or use your coach.')
     profile_ref(db, user.uid).set(dict(
-        username=name, bio=bio, avatar=request.avatar, photo=photo, hidden=not request.visible,
+        username=name, bio=bio, avatar=request.avatar, photo=photo, hidden=not request.visible, custom=True,
         updated=firestore.SERVER_TIMESTAMP))
     index_names(db, name, request.visible)
     result = present(name, dict(bio=bio, avatar=request.avatar, photo=photo), {})

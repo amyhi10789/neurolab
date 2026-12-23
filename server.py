@@ -271,8 +271,10 @@ def send_mail(address, subject, body):
                 timeout=12, allow_redirects=False)
             if response.status_code == 201:
                 return
-        except requests.RequestException:
-            pass
+            logging.getLogger('uvicorn.error').error(
+                'Brevo refused the email: HTTP %s %s', response.status_code, response.text[:200])
+        except requests.RequestException as error:
+            logging.getLogger('uvicorn.error').error('Brevo request failed: %s', type(error).__name__)
         raise HTTPException(503, 'Email delivery failed. Please try again later.')
     host, user, password, sender = (os.environ[key] for key in MAIL_KEYS)
     try:
@@ -284,7 +286,8 @@ def send_mail(address, subject, body):
         with smtplib.SMTP_SSL(host, 465, timeout=12, context=ssl.create_default_context()) as mail:
             mail.login(user, password)
             mail.send_message(message)
-    except (OSError, ValueError, smtplib.SMTPException):
+    except (OSError, ValueError, smtplib.SMTPException) as error:
+        logging.getLogger('uvicorn.error').error('SMTP send failed: %s %s', type(error).__name__, str(error)[:150])
         raise HTTPException(503, 'Email delivery failed. Please try again later.') from None
 
 
@@ -603,7 +606,15 @@ def reset_request(data: profiles.Recovery, request: Request, background: Backgro
     if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     limit_delivery(address)
-    background.add_task(profiles.deliver_resets, address, site_origin(request), send_mail)
+    origin = site_origin(request)
+
+    def deliver():
+        try:
+            profiles.deliver_resets(address, origin, send_mail)
+        except Exception as error:      # runs after the reply, so nothing else would ever show this
+            logging.getLogger('uvicorn.error').error('Password reset email failed: %s', type(error).__name__)
+
+    background.add_task(deliver)
     return {'requested': True}
 
 

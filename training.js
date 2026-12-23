@@ -241,7 +241,7 @@ function bindTraining() {
       return showHelp(button, 'Weight decay', 'Weight decay gently pulls every weight toward zero on each update. Models with huge weights tend to memorize their training examples, so a little decay can help them do better on new ones.<p>Try 0.01, then 0.1. Too much decay stops the model from learning anything. A value of 0 turns it off.</p><p>AdamW uses 0.01 unless you change it. SGD and RMSprop start at 0.</p>');
     }
     if (button.dataset.explain === 'momentum') {
-      return showHelp(button, 'Momentum', 'Momentum keeps the model moving in the direction it has been heading, like a ball rolling downhill. It helps the model get through bumpy spots and learn faster.<p>It accepts a value between 0 and 0.99. A value of 0 turns it off.</p><p>Works with SGD and RMSprop.</p>');
+      return showHelp(button, 'Momentum', 'Momentum keeps the model moving in the direction it has been heading, like a ball rolling downhill. It helps the model get through bumpy spots and learn faster.<p>Try 0.9. A value of 0 turns it off.</p><p>Works with SGD and RMSprop.</p>');
     }
     if (button.dataset.explain === 'nesterov') {
       return showHelp(button, 'Nesterov momentum', 'Nesterov momentum looks a little way ahead before it decides which way to move, so it can correct course sooner than plain momentum.<p>It needs SGD with a momentum above 0.</p>');
@@ -629,7 +629,8 @@ function showProbabilities(run, probabilities) {
 
 function describeTarget(run, value) {
   if (state.task === 'regression') {
-    return run.dataset === 'housing' ? `$${Math.round(Number(value)).toLocaleString('en-US')}` : Number(value).toFixed(2);   // prices in dollars
+    return run.dataset === 'housing' ? `$${Math.round(Number(value)).toLocaleString('en-US')}`   // prices in dollars
+      : run.dataset === 'pizza' ? `$${Number(value).toFixed(2)}` : Number(value).toFixed(2);   // pizza prices in dollars and cents
   }
   return run.names?.[value] ?? `class ${value}`;
 }

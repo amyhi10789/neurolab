@@ -77,6 +77,7 @@ const tasks = {
     name: 'Numerical regression', icon: icons.regression, color: '#e0ceff', description: 'Predict a number, like the price of a house given information.', resultLabel: 'R² score', chartLabel: 'R² score',
     datasets: [
       { id: 'housing', name: 'California Housing', description: 'Use neighborhood information such as income, house age and average room count to estimate the median home value in dollars.', inputs: 8, outputs: 1 },
+      { id: 'pizza', name: 'Pizza Prices', description: 'Use a pizza’s diameter, whether it has extra sauce or extra cheese, and which of five companies sells it to estimate its price in US dollars.', inputs: 8, outputs: 1 },
       { id: 'students', name: 'Student Performance', description: 'Use study time, previous scores, sleep and practice tests to estimate a student’s performance score out of 100.', inputs: 5, outputs: 1 }
     ]
   },

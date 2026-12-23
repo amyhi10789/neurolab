@@ -96,6 +96,23 @@ def load_students():
     return _tabular(x.values.astype(np.float32), df[target].values, False) + (list(x.columns),)
 
 
+RUPIAH_PER_DOLLAR = 16000   # approximate exchange rate used to show the prices in dollars
+
+
+def load_pizza():
+    """Pizza prices (converted from rupiah to US dollars) from five Indonesian pizza companies. Kaggle: "Pizza Price Prediction" by knightbearr.
+    Text columns become numbers: extras are 1 (yes) or 0 (no), and each company gets its own 1/0 column."""
+    df = _csv('pizza_v1.csv').dropna()
+    rupiah = df['price_rupiah'].astype(str).str.replace(r'[^0-9]', '', regex=True).astype(float)   # "Rp235,000" -> 235000
+    price = (rupiah / RUPIAH_PER_DOLLAR).round(2)                                                  # -> dollars
+    companies = sorted(df['company'].unique())
+    yes = lambda column: (df[column].astype(str).str.lower() == 'yes').astype(float)
+    cols = ['diameter_cm', 'extra_sauce', 'extra_cheese'] + [f'company_{c}' for c in companies]
+    x = np.column_stack([df['diameter'].astype(float), yes('extra_sauce'), yes('extra_cheese')]
+                        + [(df['company'] == c).astype(float) for c in companies])
+    return _tabular(x, price.values, False) + (cols,)
+
+
 def _images(name):
     if name == 'mnist':
         raw = os.path.join(DATA_DIR, 'MNIST', 'raw')
@@ -141,7 +158,7 @@ def _read_folder(folder, size):
 def load_catsdogs():
     from pathlib import Path
     root = Path(DATA_DIR) / 'catsdogs'
-    cache = root / f'cache_{CATSDOGS_SIZE}.npz'   # Bundled training data. Keep this file for reproducible runs.
+    cache = root / f'cache_{CATSDOGS_SIZE}.npz'   # delete this file if you add or remove images
     if not cache.exists():
         folders = {p.name.lower(): p for p in root.rglob('*') if p.is_dir()}
         if 'cat' not in folders or 'dog' not in folders:
@@ -168,13 +185,13 @@ def load_catsdogs():
 
 LOADERS = {
     'iris': load_iris, 'penguins': load_penguins, 'titanic': load_titanic,
-    'housing': load_housing, 'students': load_students,
+    'housing': load_housing, 'students': load_students, 'pizza': load_pizza,
     'mnist': lambda: _images('mnist'), 'catsdogs': load_catsdogs
 }
 CLASSES = {'iris': 3, 'penguins': 3, 'titanic': 2, 'mnist': 10, 'catsdogs': 2}
 # Input shape per example, so /validate can check a model without loading (or downloading) data.
 SHAPES = {'iris': (4,), 'penguins': (4,), 'titanic': (7,), 'housing': (8,),
-          'students': (5,), 'mnist': (1, 28, 28), 'catsdogs': (3, CATSDOGS_SIZE, CATSDOGS_SIZE)}
+          'students': (5,), 'pizza': (8,), 'mnist': (1, 28, 28), 'catsdogs': (3, CATSDOGS_SIZE, CATSDOGS_SIZE)}
 CLASS_NAMES = {
     'iris': ['setosa', 'versicolor', 'virginica'], 'penguins': ['Adelie', 'Chinstrap', 'Gentoo'],
     'titanic': ['did not survive', 'survived'],

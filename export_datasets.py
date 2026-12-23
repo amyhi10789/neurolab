@@ -21,7 +21,7 @@ from PIL import Image
 import datasets
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'browser-data')
-NUMERIC = ['iris', 'penguins', 'titanic', 'housing', 'students']
+NUMERIC = ['iris', 'penguins', 'titanic', 'housing', 'students', 'pizza']
 IMAGES = ['mnist', 'catsdogs']
 
 

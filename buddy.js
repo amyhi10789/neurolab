@@ -43,7 +43,14 @@
       back: `<path ${HAIR} d="M21 14Q2 10 3 32Q3 50 11 56Q10 44 14 36Q19 28 23 22Z"/>`,
       extra: `<circle ${TIE} cx="18" cy="16" r="3.2"/>`},
     {key: 'bun', label: 'Bun', front: CAP, back: '',
-      extra: `<circle ${HAIR} cx="37" cy="3" r="8"/><path d="M30 8Q37 12 44 8" style="fill:none;stroke:#ef8e80;stroke-width:2.4"/>`}
+      extra: `<circle ${HAIR} cx="37" cy="3" r="8"/><path d="M30 8Q37 12 44 8" style="fill:none;stroke:#ef8e80;stroke-width:2.4"/>`},
+    {key: 'buns', label: 'Space buns', front: CAP, back: '',
+      extra: `<circle ${HAIR} cx="19" cy="8" r="7"/><circle ${HAIR} cx="55" cy="8" r="7"/><circle ${TIE} cx="23" cy="14" r="2.6"/><circle ${TIE} cx="51" cy="14" r="2.6"/>`},
+    {key: 'curly', label: 'Curly', front: CAP, extra: '',
+      back: `<path ${HAIR} d="M13 34Q2 26 10 16Q8 4 22 7Q30 -3 38 3Q46 -3 52 7Q66 4 64 16Q72 26 61 34Z"/>`},
+    {key: 'spiky', label: 'Spiky', extra: '',
+      front: 'M15 27L9 15L20 17L20 3L30 12L37 -2L44 12L54 3L54 17L65 15L59 27L55 24Q55 13 49 12Q42 19 29 17Q21 19 20 26Z',
+      back: ''}
   ];
 
   // Mark the drawing's parts so they can be recolored (and found again in the preview copy).
@@ -113,7 +120,6 @@
       } else if (!isDefault()) {
         flush();                                         // first time: keep the look this device already had
       }
-      setStatus('Saved to your account when you change something.');
     } catch { /* Keep what's showing. Nothing is written until the student changes something. */ }
   }
   setInterval(() => {                                    // notice when someone signs in
@@ -359,7 +365,7 @@
   function openDialog() {
     if (!dialog) buildDialog();
     sync();
-    setStatus(signedIn() ? 'Saved to your account when you change something.' : 'Saved on this device. Log in to keep your coach on your account.');
+    setStatus(signedIn() ? '' : 'Saved on this device. Log in to keep your coach on your account.');
     dialog.showModal();
     dialog.querySelector('.bc-swatches [tabindex="0"]')?.focus();
   }

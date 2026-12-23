@@ -18,6 +18,8 @@
   background: var(--mist); color: var(--violet); font-weight: 900 }
 .chat-head button { width: 26px; height: 26px; border-radius: 50%; font-size: 18px; line-height: 1; color: var(--violet) }
 .chat-head button:hover { background: #e7dcff }
+.chat-head .chat-resize { width: auto; margin-left: auto; margin-right: 6px; padding: 0 9px; background: white; border: 1px solid #c8bce1; font-size: 12px; font-weight: 800; cursor: nesw-resize; touch-action: none; user-select: none }
+.chat-panel { overflow-y: auto }
 .chat-log { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 6px; scrollbar-width: thin }
 .chat-msg { max-width: 88%; padding: 8px 11px; border-radius: 14px; font-size: 13px; font-weight: 700; line-height: 1.4;
   white-space: pre-wrap; overflow-wrap: anywhere }
@@ -40,6 +42,7 @@
   workspace.insertAdjacentHTML('beforeend', `
     <section class="chat-panel" id="chatPanel" hidden aria-label="Ask for help">
       <div class="chat-head"><span>Ask for help</span>
+        <button type="button" class="chat-resize" id="chatResize" aria-label="Resize chat. Use arrow keys to adjust." title="Drag to resize, or use the arrow keys">↗ Resize</button>
         <button type="button" id="chatClose" aria-label="Close help chat">×</button></div>
       <div class="chat-log" id="chatLog" role="log" aria-live="polite"></div>
       <div class="chat-suggest" id="chatSuggest"></div>
@@ -58,6 +61,44 @@
   const panel = $c('chatPanel'), log = $c('chatLog'), input = $c('chatInput'), send = $c('chatSend');
   const turns = [];                 // what we send: only the real conversation, never the greeting
   let busy = false;
+  const grip = $c('chatResize');
+  const toolbar = workspace.querySelector('.workspace-toolbar');
+  const zoom = workspace.querySelector('.view-controls');
+  let width = 340, height = 430;
+
+  function fitChat() {
+    if (panel.hidden) return;
+    const frame = workspace.getBoundingClientRect();
+    const bottom = Math.max(68, frame.bottom - zoom.getBoundingClientRect().top + 10);
+    const maxHeight = Math.max(1, frame.bottom - bottom - toolbar.getBoundingClientRect().bottom - 10);
+    const maxWidth = Math.max(1, workspace.clientWidth - 40);
+    panel.style.bottom = bottom + 'px';
+    panel.style.width = Math.min(width, maxWidth) + 'px';
+    panel.style.height = Math.min(height, maxHeight) + 'px';
+  }
+  function resizeChat(w, h) {
+    width = Math.max(240, w);
+    height = Math.max(200, h);
+    fitChat();
+    width = panel.offsetWidth;
+    height = panel.offsetHeight;
+  }
+  const layoutObserver = new ResizeObserver(fitChat);
+  for (const element of [workspace, toolbar, zoom, $c('canvas')]) layoutObserver.observe(element);
+  grip.onpointerdown = event => {
+    if (event.button !== 0) return;
+    const x = event.clientX, y = event.clientY;
+    const w = panel.offsetWidth, h = panel.offsetHeight;
+    grip.setPointerCapture(event.pointerId);
+    grip.onpointermove = move => resizeChat(w + move.clientX - x, h + y - move.clientY);
+  };
+  grip.onlostpointercapture = () => { grip.onpointermove = null; };
+  grip.onkeydown = event => {
+    const delta = {ArrowUp: [0, 16], ArrowDown: [0, -16], ArrowLeft: [-16, 0], ArrowRight: [16, 0]}[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    resizeChat(panel.offsetWidth + delta[0], panel.offsetHeight + delta[1]);
+  };
 
   function bubble(kind, text) {
     const item = document.createElement('div');
@@ -70,6 +111,7 @@
 
   function setOpen(open) {
     panel.hidden = !open;
+    if (open) fitChat();
     $c('chatLaunch').setAttribute('aria-expanded', String(open));
     if (open) {
       if (!log.children.length) {

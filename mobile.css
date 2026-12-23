@@ -99,12 +99,13 @@
 
 /* ---- Home page: policy links under the cards, not beside them ---- */
 @media (max-width: 790px) {
-  html body .modal-backdrop { flex-wrap: wrap; align-content: flex-start }
-  html body .modal-backdrop > .task-modal { flex: 0 0 100% }
-  html body .home-footer { position: static; flex: 0 0 100%; width: 100%; padding: 6px 16px 28px; text-align: center }
-  html body .home-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px }
+  html body .modal-backdrop.active, html body #taskModal { display: flex !important; flex-direction: column !important; flex-wrap: nowrap !important; align-items: center !important; justify-content: flex-start !important }
+  html body #taskModal > .task-modal { flex: 0 0 auto !important; width: min(490px, 100%) !important; max-width: 100% !important; margin-inline: auto !important }
+  html body #taskModal > .home-footer { position: static !important; inset: auto !important; transform: none !important; float: none !important; display: block !important;
+    order: 99; flex: 0 0 auto !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 10px 16px 56px !important; text-align: center !important; grid-column: auto !important }
+  html body .home-footer nav { display: flex !important; flex-wrap: wrap; justify-content: center; gap: 4px 16px; text-align: center }
   html body .home-footer a { color: var(--violet, #7250ae); font-size: 13px; font-weight: 700 }
-  html body .task-modal .account-actions, html body .modal-backdrop > .account-actions { gap: 6px }
+  html body #taskModal .account-actions { gap: 6px }
 }
 
 /* ---- Messages shouldn't cover the Train and Test buttons ---- */

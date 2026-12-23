@@ -77,7 +77,7 @@ const tasks = {
     name: 'Numerical regression', icon: icons.regression, color: '#e0ceff', description: 'Predict a number, like the price of a house given information.', resultLabel: 'R² score', chartLabel: 'R² score',
     datasets: [
       { id: 'housing', name: 'California Housing', description: 'Use neighborhood information such as income, house age and average room count to estimate the median home value in dollars.', inputs: 8, outputs: 1 },
-      { id: 'pizza', name: 'Pizza Prices', description: 'Use a pizza’s diameter, whether it has extra sauce or extra cheese, and which of five companies sells it to estimate its price in US dollars.', inputs: 8, outputs: 1 },
+      { id: 'pizza', name: 'Pizza Prices', description: 'Use a pizza’s diameter, whether it has extra sauce or extra cheese, and which of five companies sells it to estimate its price in US dollars (converted from rupiah at about 16,000 to the dollar).', inputs: 8, outputs: 1 },
       { id: 'students', name: 'Student Performance', description: 'Use study time, previous scores, sleep and practice tests to estimate a student’s performance score out of 100.', inputs: 5, outputs: 1 }
     ]
   },
@@ -210,6 +210,7 @@ function backFromWorkspace() {
 }
 
 function selectTask(taskKey, saved = null, community = null) {
+  window.resetHelperChat?.();   // each project starts with a fresh helper chat (chat.js)
   // Every way into the workspace (task cards, samples, My projects, community projects, reloads)
   // plays the opening animation once, including Remix.
   if (!document.querySelector('.workspace-opening')) animateWorkspaceOpening(taskKey);

@@ -31,7 +31,7 @@ HOURLY = int(os.environ.get('NEUROLAB_CHAT_HOURLY_LIMIT', '600'))   # for the wh
 
 SYSTEM = """You are the NeuroLab helper, a friendly tutor inside a block-based neural network builder for students \
 (similar to scratch, students roughly ages 8 to 16). Students snap together PyTorch-style layers (Linear, Conv2d, MaxPool2d, ReLU, Dropout and so on), \
-pick a dataset (Iris, Penguins, Titanic, California Housing, Student Performance, MNIST, Cats vs Dogs), train, and test.
+pick a dataset (Iris, Penguins, Titanic, California Housing, Student Performance, Pizza Prices, MNIST, Cats vs Dogs), train, and test.
 
 How to answer:
 - Keep it short: usually 2 sentences, under about 70 words. Use simple words. Define any technical word you use.

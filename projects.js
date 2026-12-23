@@ -67,6 +67,11 @@ function nextProjectName(task) {
   return `${prefix} ${number}`;
 }
 
+// New projects start as "Classification 1", "Image classifier 2" and so on. Anything else was typed by the student.
+function hasCustomName(title) {
+  return !/^(Classification|Regression|Image classifier) \d+$/.test(title);
+}
+
 function currentProject(view = canvasView()) {
   const title = $('#projectTitle').value.trim() || projects.get(state.projectId)?.title || nextProjectName(state.task);
   return {
@@ -86,9 +91,10 @@ function saveProject() {
     return;
   }
   const project = currentProject();
-  if (!project.stacks.some(stack => stack.blocks.length)) {
-    // A project with no blocks isn't worth keeping, so it never reaches the account or My projects.
-    status.textContent = 'Add a block to save';
+  if (!project.stacks.some(stack => stack.blocks.length) && !hasCustomName(project.title)) {
+    // A project with no blocks and its starting name isn't worth keeping, so it never reaches the account
+    // or My projects. Giving it a name of its own, or adding a block, makes it a real project.
+    status.textContent = 'Add a block or rename it to save';
     status.disabled = true;
     return;
   }

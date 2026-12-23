@@ -2,7 +2,6 @@
 
 fastapi
 requests>=2.31
-python-dotenv>=1.0,<2
 firebase-admin>=6.5,<8
 argon2-cffi>=23.1
 uvicorn

@@ -6,11 +6,12 @@ import re
 import smtplib
 import ssl
 import threading
+import types
 import time
 from email.message import EmailMessage
 from threading import RLock
 import secrets
-from fastapi import Request
+from fastapi import BackgroundTasks, Request
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -23,8 +24,6 @@ if os.environ.get('RENDER'):
     for key in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
         os.environ[key] = '1'
 
-import chat
-import community
 import signup_registry as registry
 import profile_service as profiles
 from argon2.exceptions import VerificationError
@@ -38,9 +37,10 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr, StrictInt
 
+import chat
+
 app = FastAPI(title='NeuroLab')
-app.include_router(chat.router)
-app.include_router(community.router)
+app.include_router(chat.router)   # POST /chat, the study helper
 lookup_app = registry.app
 PAGES_ORIGIN = 'https://amyhi10789.github.io'
 RENDER_ORIGIN = 'https://neurolab-q5z3.onrender.com'
@@ -63,7 +63,7 @@ class TrainingSettings(BaseModel):
     learning_rate: float = 0.001
     epochs: int = 20
     optimizer: str = 'Adam'
-    batch_size: StrictInt = 32
+    batch_size: StrictInt = 32   # same as DEFAULT_BATCH_SIZE in trainer.py
 
 
 class TrainRequest(BaseModel):
@@ -79,6 +79,26 @@ def line(payload):
     return json.dumps(payload) + '\n'
 
 
+# PyTorch is big (it needs a few hundred MB of memory), and students normally train in their own browser
+# now, so it is only loaded if this server is ever asked to train, check or test a model itself.
+_ml = None
+_ml_lock = threading.Lock()
+
+
+def ml():
+    global _ml
+    with _ml_lock:
+        if _ml is None:
+            import torch
+            import builder
+            import datasets
+            import trainer
+            if os.environ.get('RENDER'):
+                torch.set_num_threads(1)
+            _ml = types.SimpleNamespace(torch=torch, builder=builder, datasets=datasets, trainer=trainer)
+        return _ml
+
+
 _prepare_lock = threading.Lock()
 _prepared = False
 
@@ -87,10 +107,10 @@ def prepare_training():
     global _prepared
     with _prepare_lock:
         if not _prepared:
-            import trainer
+            m = ml()
             # Optimizers load additional modules on first construction. Use a
             # single zero tensor so this doesn't train or change the random seed.
-            trainer.OPTIMIZERS['Adam']([trainer.torch.zeros(1, requires_grad=True)])
+            m.trainer.OPTIMIZERS['Adam']([m.torch.zeros(1, requires_grad=True)])
             _prepared = True
 
 
@@ -124,9 +144,11 @@ def train(request: TrainRequest):
     async def stream():
         # The training loop runs in a worker thread, one event at a time. If the browser goes away
         # (tab closed, blocks edited), this generator is cancelled and the finally block stops the loop.
-        events = training_events()
+        m = None
         try:
             yield line({'type': 'starting'})
+            m = await run_in_threadpool(ml)          # loads PyTorch the first time only
+            events = m.trainer.train(spec, stop=stop)
             while True:
                 event = await run_in_threadpool(next, events, None)
                 if event is None:
@@ -138,16 +160,16 @@ def train(request: TrainRequest):
                         RUNS.popitem(last=False)
                     event['run_id'] = run_id
                 yield line(event)
-        except Exception as error:  # dataset download failures, etc.
-            yield line({'type': 'error', 'message': f'Training failed: {error}'})
+        except Exception as error:
+            # Mistakes a student can fix are shown as they are; anything else (a dataset download
+            # failing, etc.) is wrapped.
+            known = m is not None and isinstance(error, (m.builder.ModelError, ValueError, FileNotFoundError))
+            yield line({'type': 'error', 'message': str(error) if known else f'Training failed: {error}'})
         finally:
             stop.set()
             STOPS.pop(token, None)
 
-    return StreamingResponse(stream(), media_type='application/x-ndjson', headers={
-        'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no',
-        'X-Content-Type-Options': 'nosniff',
-    })
+    return StreamingResponse(stream(), media_type='application/x-ndjson')
 
 
 class StopRequest(BaseModel):
@@ -166,22 +188,20 @@ def stop_training(request: StopRequest):
 @app.post('/validate')
 def validate(request: TrainRequest):
     """Shape check only: builds the model and pushes a dummy batch through it. No data, no training."""
-    import datasets
-    import trainer
-    from builder import ModelError, build_model, check_shapes, check_size, count_parameters, split_final_softmax
-    shape = datasets.SHAPES.get(request.dataset)
+    m = ml()
+    shape = m.datasets.SHAPES.get(request.dataset)
     if shape is None:
         return {'ok': False, 'message': f'Unknown dataset "{request.dataset}".'}
     try:
-        trainer.validate_training(request.training.model_dump(), request.task)
-        model, _ = split_final_softmax(build_model([l.model_dump() for l in request.model]))
-        check_shapes(model, shape, datasets.CLASSES.get(request.dataset, 1))
-    except (ModelError, ValueError) as error:
+        m.trainer.validate_training(request.training.model_dump(), request.task)
+        model, _ = m.builder.split_final_softmax(m.builder.build_model([l.model_dump() for l in request.model]))
+        m.builder.check_shapes(model, shape, m.datasets.CLASSES.get(request.dataset, 1))
+    except (m.builder.ModelError, ValueError) as error:
         return {'ok': False, 'message': str(error)}
-    parameters = count_parameters(model)
+    parameters = m.builder.count_parameters(model)
     try:
-        check_size(model, request.mode)
-    except ModelError as error:
+        m.builder.check_size(model, request.mode)
+    except m.builder.ModelError as error:
         return {'ok': False, 'message': str(error), 'parameters': parameters}
     return {'ok': True, 'input_shape': list(shape), 'parameters': parameters}
 
@@ -197,8 +217,8 @@ def predict(request: PredictRequest):
     run = RUNS.get(request.run_id)
     if not run:
         raise HTTPException(404, 'That trained model is no longer available. Train again.')
-    import torch
-    import datasets
+    m = ml()
+    torch, datasets = m.torch, m.datasets
     model = run['model']
     model.eval()
     with torch.no_grad():
@@ -230,7 +250,7 @@ def mail_configured():
         os.environ.get('BREVO_API_KEY') or all(os.environ.get(key) for key in MAIL_KEYS)))
 
 
-def send_mail(address, subject, body, *, html_body=None):
+def send_mail(address, subject, body):
     if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     if os.environ.get('BREVO_API_KEY'):
@@ -239,8 +259,7 @@ def send_mail(address, subject, body, *, html_body=None):
                 'https://api.brevo.com/v3/smtp/email',
                 headers={'api-key': os.environ['BREVO_API_KEY']},
                 json={'sender': {'email': os.environ['NEUROLAB_MAIL_FROM'], 'name': 'NeuroLab'},
-                      'to': [{'email': address}], 'subject': subject, 'textContent': body,
-                      **({'htmlContent': html_body} if html_body else {})},
+                      'to': [{'email': address}], 'subject': subject, 'textContent': body},
                 timeout=12, allow_redirects=False)
             if response.status_code == 201:
                 return
@@ -254,8 +273,6 @@ def send_mail(address, subject, body, *, html_body=None):
         message['To'] = address
         message['Subject'] = subject
         message.set_content(body)
-        if html_body:
-            message.add_alternative(html_body, subtype='html')
         with smtplib.SMTP_SSL(host, 465, timeout=12, context=ssl.create_default_context()) as mail:
             mail.login(user, password)
             mail.send_message(message)
@@ -298,26 +315,6 @@ class Login(UsernameRequest):
 
 class Signup(Login, profiles.Details):
     email: str
-
-
-class EmailSignup(Signup):
-    requestId: Optional[uuid.UUID] = None
-    draft: Optional[str] = None
-
-    def project(self):
-        if self.draft is None:
-            return None
-        if len(self.draft.encode('utf-8')) > 900000:
-            raise HTTPException(400, 'This project is too large to save. Remove some blocks and try again.')
-        try:
-            project = json.loads(self.draft)
-            if (isinstance(project, dict) and isinstance(project.get('id'), str)
-                    and TRAIN_ID.fullmatch(project['id']) and isinstance(project.get('stacks'), list)
-                    and project.get('task') in ('classification', 'regression', 'image')):
-                return project['id'], self.draft
-        except (ValueError, RecursionError):
-            pass
-        raise HTTPException(400, 'Could not read your project. Return to the workspace and try again.')
 
 
 class Confirmation(BaseModel):
@@ -401,19 +398,11 @@ def prune_confirmations():
 
 
 @app.post('/signup/send-link')
-def send_confirmation(data: EmailSignup, request: Request):
+def send_confirmation(data: Signup, request: Request):
     details = data.cleaned()
     if profiles.age(data.birthday) < 13:
         raise HTTPException(400, 'Check your birthday. Children under 13 need parent permission.')
     validate_credentials(data)
-    draft = data.project()
-    if data.requestId:
-        with mail_lock:
-            prune_confirmations()
-            for item in confirmations.values():
-                if (item.get('requestId') == data.requestId and item['username'] == data.username
-                        and item['email'] == data.email.strip()):
-                    return {'sent': True}
     origin = site_origin(request)
     prepare_delivery(data, request)
     token = secrets.token_urlsafe(32)
@@ -428,7 +417,6 @@ def send_confirmation(data: EmailSignup, request: Request):
             if item['email'].casefold() == data.email.casefold():
                 del confirmations[key]
         confirmations[token] = dict(email=data.email, username=data.username, verifier=verifier, details=details,
-                                    draft=draft, requestId=data.requestId,
                                     expires=time.monotonic()+LINK_LIFETIME, tries=5)
     return {'sent': True}
 
@@ -456,8 +444,7 @@ def confirm_account(data: Confirmation, request: Request):
                     raise HTTPException(410, 'Too many tries. Sign up again for a new link.') from None
             raise HTTPException(400, 'Enter the password you chose when you signed up.') from None
         check_pending(record['username'], record['email'])
-        extra = {'draft': record['draft']} if record.get('draft') else {}
-        registry.register(record['email'], record['username'], password, record['details'], **extra)
+        registry.register(record['email'], record['username'], password, record['details'])
         with mail_lock:
             confirmations.pop(data.token, None)
         return {'email': record['email']}
@@ -598,15 +585,14 @@ def edit_profile(data: profiles.Edit, request: Request):
 
 
 @app.post('/signup/recover')
-def reset_request(data: profiles.Recovery, request: Request):
+def reset_request(data: profiles.Recovery, request: Request, background: BackgroundTasks):
     address = data.email.strip()
     validate_address(address)
     limit_attempts(request)
     if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     limit_delivery(address)
-    # Wait for the mail provider so a rejected request can be retried.
-    profiles.deliver_resets(address, site_origin(request), send_mail)
+    background.add_task(profiles.deliver_resets, address, site_origin(request), send_mail)
     return {'requested': True}
 
 
@@ -619,15 +605,12 @@ def account_action(data: profiles.Action, request: Request):
 # Only publish UI assets, not the local checkout, data or Python environment.
 ROOT = Path(__file__).resolve().parent
 app.mount('/fonts', StaticFiles(directory=ROOT / 'fonts'), name='fonts')
-app.mount('/vendor', StaticFiles(directory=ROOT / 'vendor'), name='vendor')
-app.mount('/browser-data', StaticFiles(directory=ROOT / 'browser-data'), name='browser-data')
 
 
 @app.get('/')
 @app.get('/{asset}')
 def frontend(asset: str = 'index.html'):
     if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js', 'chat.js',
-                     'browser-trainer.js', 'training-worker.js',
                      'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'profile.js', 'firebase-config.js'}:
         raise HTTPException(404)
     return FileResponse(ROOT / asset)

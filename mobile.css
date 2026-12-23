@@ -1,0 +1,113 @@
+/* NeuroLab on phones. Everything here is inside a small-screen media query, so computers are not affected.
+   Load this file after styles.css. */
+
+/* ---- Every small screen: stop the page from zooming and sliding sideways ---- */
+@media (max-width: 790px) {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: hidden }
+  html body { overflow-x: hidden; overscroll-behavior-x: none }
+  html body :is(button, a, summary, label, select, [role="button"], .piece, .task-option) { touch-action: manipulation }
+  /* iPhones zoom into any text box under 16px when you tap it. */
+  html body :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) { font-size: 16px }
+}
+
+/* ---- Profile picture: the picture is 38px but the round button is smaller on phones ---- */
+@media (max-width: 790px) {
+  html body button.profile-button.has-avatar, html body #taskModal .account-actions > button.profile-button.has-avatar { padding: 0; overflow: hidden; background: transparent; width: 36px; height: 36px }
+  html body .profile-button .pp-avatar { --s: 100%; width: 100%; height: 100%; display: block }
+  html body .profile-button .pp-avatar img, html body .profile-button .pp-avatar svg { width: 100%; height: 100% }
+}
+
+/* ---- The workspace ---- */
+@media (max-width: 720px) {
+  :root { --mtop: 56px }
+
+  /* top bar: one slim row */
+  html body .topbar { flex: 0 0 var(--mtop); height: var(--mtop); padding: 0 8px; gap: 6px; flex-wrap: nowrap; align-items: center }
+  html body .topbar .brand { display: none }
+  html body .project-menu { display: contents }
+  html body #newProjectButton, html body #modeToggle, html body #modeHelp, html body #resetButton { display: none }
+  html body .project-title-wrap { position: static; inset: auto; flex: 1 1 auto; min-width: 0; padding: 0; border: 0; gap: 0; flex-direction: column; align-items: stretch; order: 2 }
+  html body #editorBack { order: 1 }
+  html body #projectTitle { width: 100%; min-width: 0; height: 28px; font-size: 16px; text-overflow: ellipsis }
+  html body .saved-state { font-size: 11px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0; line-height: 1.2; max-width: 100% }
+  html body .topbar-actions { display: contents }
+  html body #mobileLibraryButton { order: 3 }
+  html body .lab-toggle { order: 4; width: auto; padding: 0 11px; height: 36px; font-size: 13px; line-height: 1; white-space: nowrap; flex: none }
+  html body .topbar .account-actions { order: 5; flex: none; gap: 4px }
+  html body .topbar .account-actions :is(.join-button, .account-button, .pp-search, .pp-search-open) { display: none }
+  html body .mobile-more { order: 6 }
+  html body .topbar .icon-button { width: 36px; height: 36px; padding: 6px; flex: none }
+
+  /* drawers start under the slimmer bar */
+  html body .block-library { inset: var(--mtop) auto 0 0 }
+  html body .lab-panel { top: var(--mtop); inset-block-start: var(--mtop) }
+
+  /* "task name / Publish / PyTorch code / Undo" row: one line, icons only */
+  html body .workspace-toolbar { flex-wrap: nowrap; padding: 7px 10px; gap: 6px }
+  html body .task-pill-wrap { flex: 1 1 auto; min-width: 0 }
+  html body .task-pill-wrap > div { min-width: 0 }
+  html body .task-switcher { max-width: 100%; font-size: 14px; min-width: 0 }
+  html body #taskName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+  html body .toolbar-actions { flex: none; gap: 2px; margin-left: 0 }
+  html body #codeButton, html body #undoButton, html body .tool-button { font-size: 0; gap: 0; padding: 0; width: 38px; height: 38px; justify-content: center }
+  html body .tool-button svg, html body #codeButton svg { width: 20px; height: 20px }
+  html body #shareProject { font-size: 13px; padding: 0 12px; height: 34px; white-space: nowrap }
+
+  /* help chat: a round button instead of a wide pill, so it stays clear of the zoom buttons */
+  html body .chat-launch { font-size: 0; gap: 0; padding: 0; width: 44px; height: 44px; justify-content: center; left: 10px; bottom: 10px }
+  html body .chat-launch svg { width: 22px; height: 22px }
+
+  /* the three small drawers' own controls */
+  html body .view-controls { right: 8px; bottom: 8px; transform: scale(.92); transform-origin: bottom right }
+
+  /* the "more" menu */
+  html body .mobile-more { display: grid; place-items: center }
+  html body .mobile-more svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round }
+}
+@media (min-width: 721px) { .mobile-more, .mobile-more-menu { display: none !important } }
+
+.mobile-more { display: none }
+.mobile-more-menu { position: fixed; top: 60px; right: 8px; z-index: 60; width: min(290px, calc(100vw - 16px)); padding: 8px; background: #fff;
+  border: 1px solid var(--line, #e2dcef); border-radius: 18px; box-shadow: 0 10px 34px #3726412e; display: grid; gap: 2px }
+.mobile-more-menu[hidden] { display: none }
+.mobile-more-menu button, .mobile-more-menu a { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border-radius: 12px;
+  font: inherit; font-size: 15px; font-weight: 800; color: var(--ink, #2b2733); background: none; text-decoration: none; text-align: left; cursor: pointer }
+.mobile-more-menu button:hover, .mobile-more-menu a:hover, .mobile-more-menu button:focus-visible, .mobile-more-menu a:focus-visible { background: var(--mist, #f1ecff) }
+.mobile-more-menu svg { width: 20px; height: 20px; flex: none; stroke: var(--violet, #7250ae); fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
+.mobile-more-menu .mm-mode { display: grid; grid-template-columns: 1fr 1fr auto; gap: 4px; padding: 6px 4px; align-items: center }
+.mobile-more-menu .mm-mode button { justify-content: center; min-height: 40px; border-radius: 999px; background: var(--mist, #f1ecff); color: var(--violet, #7250ae); padding: 0 }
+.mobile-more-menu .mm-mode button[aria-pressed="true"] { background: var(--violet, #7250ae); color: #fff }
+.mobile-more-menu .mm-mode .mm-help { width: 40px; min-height: 40px; border-radius: 50%; padding: 0; justify-content: center }
+.mobile-more-menu hr { border: 0; border-top: 1px solid var(--line, #e2dcef); margin: 4px 6px; width: auto }
+
+/* ---- Search: a full page on phones ---- */
+@media (max-width: 790px) {
+  html body dialog.pp-search-dialog { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0;
+    background: var(--paper, #fffdfa); display: none; flex-direction: column; overflow: hidden }
+  html body dialog.pp-search-dialog[open] { display: flex }
+  html body dialog.pp-search-dialog::backdrop { background: transparent }
+  html body dialog.pp-search-dialog .pp-close { position: static; flex: none; width: 44px; height: 44px; margin: 10px 10px 0 auto; order: -1; align-self: flex-end }
+  html body dialog.pp-search-dialog .pp-search { order: 0; margin: 4px 10px 0; padding: 4px 4px 0; position: relative; display: flex; flex-wrap: wrap; align-content: flex-start; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain }
+  html body dialog.pp-search-dialog .pp-search > svg { left: 19px; top: 28px; transform: translateY(-50%); width: 18px; height: 18px }
+  html body dialog.pp-search-dialog .pp-search input { height: 48px; padding-left: 42px; font-size: 16px; width: 100% }
+  html body dialog.pp-search-dialog .pp-results { flex: 1 1 100%; position: static; width: 100%; max-height: none; margin: 10px 0 0; border: 0; border-radius: 0; box-shadow: none; padding: 0 0 24px; background: transparent; overflow: visible }
+  html body dialog.pp-search-dialog .pp-option { padding: 10px 6px; min-height: 58px; font-size: 16px; border-radius: 14px }
+  html body dialog.pp-search-dialog .pp-option small { max-width: calc(100vw - 110px); font-size: 13px }
+  html body dialog.pp-search-dialog .pp-section { padding: 12px 6px 4px }
+  html body dialog.pp-search-dialog .pp-note { padding: 14px 6px; font-size: 15px }
+}
+
+/* ---- Home page: policy links under the cards, not beside them ---- */
+@media (max-width: 790px) {
+  html body .modal-backdrop { flex-wrap: wrap; align-content: flex-start }
+  html body .modal-backdrop > .task-modal { flex: 0 0 100% }
+  html body .home-footer { position: static; flex: 0 0 100%; width: 100%; padding: 6px 16px 28px; text-align: center }
+  html body .home-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px }
+  html body .home-footer a { color: var(--violet, #7250ae); font-size: 13px; font-weight: 700 }
+  html body .task-modal .account-actions, html body .modal-backdrop > .account-actions { gap: 6px }
+}
+
+/* ---- Messages shouldn't cover the Train and Test buttons ---- */
+@media (max-width: 720px) {
+  html body .toast { bottom: auto; top: calc(var(--mtop, 56px) + 62px); max-width: calc(100vw - 24px); text-align: center }
+}

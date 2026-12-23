@@ -129,7 +129,16 @@
     } catch (error) {
       waiting.remove();
       turns.pop();                    // let them ask again
-      bubble('err', error instanceof BackendError ? error.message : 'I can’t reach the helper right now. Is the server running?');
+      const message = error.message || '';
+      if (error instanceof BackendError && /break|very busy|type a question/i.test(message)) {
+        bubble('err', message);
+      } else {
+        const words = text.toLowerCase().match(/[a-z0-9]+/g) || [];
+        const entry = Object.entries(blockCatalog).find(([type]) => words.includes(type));
+        const tip = entry ? entry[1].help.replace(/<\/?code>/g, '') : trainingIssue() ||
+          'Try changing one setting, training again, and comparing the results. You can also ask about a block by name.';
+        bubble('bot', 'Live chat is unavailable. Here’s a built-in tip: ' + tip);
+      }
     }
     busy = false;
     send.disabled = false;

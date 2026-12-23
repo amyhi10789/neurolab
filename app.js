@@ -180,8 +180,14 @@ function showChooser(restoring = false) {
     state.stacks = [];
     resetResults();
   }
-  if (typeof loadCommunity === 'function' && communityReady) loadCommunity();
   if (restoring !== true) visitPage('');
+  if (typeof loadCommunity === 'function' && communityReady) {
+    const all = location.hash === '#/community';
+    $('#taskModal').classList.toggle('all-projects', all);
+    $('#taskModal').setAttribute('aria-labelledby', all ? 'communityTitle' : 'taskModalTitle');
+    $('#taskModal').scrollTop = 0;
+    loadCommunity();
+  }
   if (!account && state.projectId) {
     clearTimeout(saveProject.timer);
     saveProject.timer = null;
@@ -194,6 +200,7 @@ function showChooser(restoring = false) {
 }
 
 function backFromWorkspace() {
+  if (state.community && history.state?.previous === '#/community') return history.back();
   if (state.community || !account) return showChooser();
   goBack(() => {
     visitPage('', true);

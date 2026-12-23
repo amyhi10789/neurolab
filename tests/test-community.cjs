@@ -48,3 +48,31 @@ test('only members see Publish in an editable workspace',()=>{
   assert.equal($('#projectTitle').readOnly,false);
   assert.equal($('#blockLibrary').inert,false);
 });
+
+test('homepage stops at ten across page boundaries, full gallery follows every cursor',async()=>{
+  const {run,$,context}=fixture();
+  const grid=$('#communityGrid');
+  grid.replaceChildren=()=>{grid.children=[];};
+  grid.append=card=>grid.children.push(card);
+  context.document={createElement:()=>({dataset:{}})};
+  context.taskArt={image:''};
+  context.tasks={image:{color:'pink'}};
+  context.escapeHTML=String;
+  let all=false;
+  $('#taskModal').classList.contains=()=>all;
+  const calls=[];
+  context.page=async(_, {after})=>{
+    const n=Number(after);
+    calls.push(n);
+    return {items:Array.from({length:7},(_,i)=>({task:'image',title:'Project',username:'Creator',
+      id:String(n*7+i).padStart(64,'0')})),next:n<2?String(n+1):''};
+  };
+  await run('communityRequest=page; loadCommunity()');
+  assert.deepEqual(calls,[0,1]);
+  assert.equal(grid.children.length,10);
+  assert.match(grid.children[0].innerHTML,/@Creator/);
+  all=true;
+  await run('loadCommunity()');
+  assert.equal(grid.children.length,21);
+  assert.deepEqual(calls,[0,1,0,1,2]);
+});

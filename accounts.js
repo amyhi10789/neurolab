@@ -204,7 +204,7 @@ async function initAccounts() {
     '#/join/details': 'details', '#/join/parent': 'parent', '#/join/sent': 'sent',
     '#/join/email': 'email', '#/join/link': 'link', '#/confirm': 'confirm'
   };
-  const initialLabRoute = location.hash.startsWith('#/community/') || location.hash.startsWith('#/project/') || location.hash === '#/projects';
+  const initialLabRoute = location.hash === '#/community' || location.hash.startsWith('#/community/') || location.hash.startsWith('#/project/') || location.hash === '#/projects';
   let pendingRoute;
 
   function showAccountPage(action) {

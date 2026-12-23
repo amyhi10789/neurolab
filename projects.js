@@ -35,6 +35,7 @@ function restoreLabPage(hash) {
   const page = $('#projectsPage');
   if (hash === '#/projects' && account) return showProjects();
   if (page.open) page.close();
+  if (hash === '#/community') return showChooser(true);
   if (hash.startsWith('#/community/')) {
     if (labRoute() === hash) return;
     return openCommunity(hash.slice('#/community/'.length));
@@ -296,13 +297,11 @@ function updateSharing() {
   }
 }
 
-let nextGalleryPage = '';
-let loadingGallery = false;
+const HOME_PROJECT_LIMIT = 10;
 function galleryArrows() {
   const grid = $('#communityGrid');
   $('#prevCommunity').disabled = grid.scrollLeft < 2;
-  $('#moreCommunity').disabled = loadingGallery ||
-    (!nextGalleryPage && grid.scrollLeft + grid.clientWidth >= grid.scrollWidth - 2);
+  $('#moreCommunity').disabled = grid.scrollLeft + grid.clientWidth >= grid.scrollWidth - 2;
 }
 
 function moveGallery(direction) {
@@ -314,45 +313,48 @@ function moveGallery(direction) {
   grid.scrollBy({left:direction * distance, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
 }
 
-async function loadCommunity(after = '') {
+function appendCommunityCards(grid, items, limit) {
+  for (const item of items) {
+    const task = tasks[item.task];
+    if (!task || !/^[a-f0-9]{64}$/.test(item.id)) continue;
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'community-card';
+    card.dataset.publicId = item.id;
+    card.title = item.title;
+    card.innerHTML = `<span class="project-art" style="background:${task.color}">
+      <svg class="task-art" aria-hidden="true" viewBox="0 0 170 120">${taskArt[item.task]}</svg></span>
+      <strong>${escapeHTML(item.title)}</strong>
+      <span class="creator">${item.username ? '@' + escapeHTML(item.username) : 'NeuroLab member'}</span>`;
+    grid.append(card);
+    if (grid.children.length >= limit) break;
+  }
+}
+
+async function loadCommunity() {
   const request = ++galleryRequest;
   const grid = $('#communityGrid'), status = $('#communityStatus'), retry = $('#retryCommunity');
-  loadingGallery = true;
+  const limit = $('#taskModal').classList.contains('all-projects') ? Infinity : HOME_PROJECT_LIMIT;
+  grid.replaceChildren();
+  grid.scrollLeft = 0;
   retry.hidden = true;
   galleryArrows();
   status.textContent = 'Loading projects…';
+  let after = '';
   try {
-    const page = await communityRequest('list', {after});
-    if (request !== galleryRequest) return;
-    if (!after) grid.replaceChildren();
-    nextGalleryPage = page.next;
-    for (const item of page.items) {
-      const task = tasks[item.task];
-      if (!task || !/^[a-f0-9]{64}$/.test(item.id)) continue;
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'community-card';
-      card.dataset.publicId = item.id;
-      card.title = item.title;
-      card.innerHTML = `<span class="project-art" style="background:${task.color}">
-        <svg class="task-art" aria-hidden="true" viewBox="0 0 170 120">${taskArt[item.task]}</svg></span>
-        <strong>${escapeHTML(item.title)}</strong>
-        <span class="creator">${item.username ? '@' + escapeHTML(item.username) : 'NeuroLab member'}</span>`;
-      grid.append(card);
-    }
+    do {
+      const page = await communityRequest('list', {after});
+      if (request !== galleryRequest) return;
+      appendCommunityCards(grid, page.items, limit);
+      after = page.next;
+      galleryArrows();
+    } while (after && grid.children.length < limit);
     status.textContent = grid.children.length ? '' : 'Published projects will appear here.';
-    if (after) moveGallery(1);
-    else grid.scrollLeft = 0;
   } catch {
     if (request !== galleryRequest) return;
     status.textContent = 'Community projects are unavailable right now.';
     retry.hidden = false;
-    retry.onclick = () => loadCommunity(after);
-  } finally {
-    if (request === galleryRequest) {
-      loadingGallery = false;
-      galleryArrows();
-    }
+    retry.onclick = loadCommunity;
   }
 }
 async function openCommunity(id) {
@@ -401,10 +403,26 @@ function bindCommunity() {
   grid.addEventListener('scroll', galleryArrows, {passive:true});
   window.addEventListener('resize', galleryArrows);
   $('#prevCommunity').onclick = () => moveGallery(-1);
-  $('#moreCommunity').onclick = () => {
-    if (grid.scrollLeft + grid.clientWidth < grid.scrollWidth - 2) moveGallery(1);
-    else if (nextGalleryPage) loadCommunity(nextGalleryPage);
+  $('#moreCommunity').onclick = () => moveGallery(1);
+  $('#viewCommunity').onclick = () => {
+    visitPage('#/community');
+    showChooser(true);
+    $('#communityTitle').focus({preventScroll:true});
   };
+  $('#communityBack').onclick = () => {
+    if (history.state?.previous === '') return history.back();
+    visitPage('', true);
+    showChooser(true);
+  };
+  const policy = $('#policyDialog');
+  for (const button of $$('[data-policy]')) {
+    button.onclick = () => {
+      $('#policyTitle').textContent = button.textContent;
+      for (const section of $$('section', policy)) section.hidden = section.id !== button.dataset.policy;
+      policy.showModal();
+      policy.scrollTop = 0;
+    };
+  }
   const dialog = $('#publishDialog'), confirm = $('#publishConfirm'), remove = $('#unpublish');
   const error = $('#publishError');
   let source;

@@ -204,7 +204,7 @@ async function initAccounts() {
     '#/join/details': 'details', '#/join/parent': 'parent', '#/join/sent': 'sent',
     '#/join/email': 'email', '#/join/link': 'link', '#/confirm': 'confirm'
   };
-  const initialLabRoute = location.hash.startsWith('#/project/') || location.hash === '#/projects';
+  const initialLabRoute = location.hash.startsWith('#/community/') || location.hash.startsWith('#/project/') || location.hash === '#/projects';
   let pendingRoute;
 
   function showAccountPage(action) {
@@ -326,6 +326,7 @@ async function initAccounts() {
     pendingDraft = null;
     leaveAccountPage();
     showAccount(user);
+    refreshSharing();
     settings.refresh();
     if (state.projectId) saveProject();
     for (const project of projects.values()) {
@@ -592,7 +593,7 @@ async function initAccounts() {
       if (mode === 'email' || mode === 'link') {
         if (age === null || age < 13) return display('details');
         submit.textContent = 'Sending…';
-        const draft = workspaceView && labRoute() ? currentProject(workspaceView) : null;
+        const draft = workspaceView && !state.community && labRoute() ? currentProject(workspaceView) : null;
         await signupRequest('send-link', { email, username: username.value, password: password.value, ...details,
           ...(draft && {draft:JSON.stringify(draft)}) });
         pendingDraft = draft && {id:draft.id, email:email.toLowerCase(), username:username.value.toLowerCase()};

@@ -175,6 +175,12 @@ function showChooser(restoring = false) {
   $('#helpPopover').classList.remove('active');
   $('.app-shell').inert = true;
   $('#taskModal').classList.add('active');
+  if (state.community) {
+    state.community = null;
+    state.stacks = [];
+    resetResults();
+  }
+  if (typeof loadCommunity === 'function' && communityReady) loadCommunity();
   if (restoring !== true) visitPage('');
   if (!account && state.projectId) {
     clearTimeout(saveProject.timer);
@@ -188,14 +194,15 @@ function showChooser(restoring = false) {
 }
 
 function backFromWorkspace() {
-  if (!account) return showChooser();
+  if (state.community || !account) return showChooser();
   goBack(() => {
     visitPage('', true);
     showChooser(true);
   });
 }
 
-function selectTask(taskKey, saved = null) {
+function selectTask(taskKey, saved = null, community = null) {
+  state.community = community;
   const task = tasks[taskKey];
   state.task = taskKey;
   state.mode = saved?.mode === 'advanced' ? 'advanced' : loadMode();
@@ -203,7 +210,7 @@ function selectTask(taskKey, saved = null) {
   state.datasetTarget = null;
   state.parameters = null;
   state.history = [];
-  state.projectId = saved?.id ?? uid();
+  state.projectId = community ? null : saved?.id ?? uid();
   state.stacks = structuredClone(saved?.stacks ?? []);
   for (const block of modelLayers()) {
     for (const param of blockCatalog[block.type].params) {
@@ -228,6 +235,7 @@ function selectTask(taskKey, saved = null) {
   $('#chartMetric').options[1].textContent = task.chartLabel;
   $('#blockSearch').value = '';
   resetResults();
+  updateSharing();
   renderCategories();
   renderLibrary();
   renderWorkspace(state.view);
@@ -656,6 +664,7 @@ function bindEvents() {
     }
   });
   bindProjectEvents();
+  bindCommunity();
   $('#editorBack').onclick = backFromWorkspace;
   $('.app-shell .brand').addEventListener('click', event => { event.preventDefault(); showChooser(); });
   $('#categoryRail').addEventListener('click', event => {

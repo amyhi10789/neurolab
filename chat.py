@@ -9,6 +9,8 @@ import logging
 import os
 import threading
 import time
+from pathlib import Path
+from dotenv import dotenv_values
 from typing import Literal
 
 import requests
@@ -98,8 +100,15 @@ def clean_turns(turns):
     return [{'role': t.role, 'content': t.content} for t in turns]
 
 
-def ask_claude(system, messages):
+def chat_key():
     key = os.environ.get('ANTHROPIC_API_KEY')
+    if key or os.environ.get('RENDER'):
+        return key
+    return dotenv_values(Path(__file__).with_name('.env'), interpolate=False).get('ANTHROPIC_API_KEY')
+
+
+def ask_claude(system, messages):
+    key = chat_key()
     if not key:
         raise HTTPException(503, 'The helper is not set up yet.')
     try:
@@ -111,11 +120,7 @@ def ask_claude(system, messages):
         raise HTTPException(502, 'The helper could not be reached. Please try again.') from None
     if response.status_code != 200:
         # Log only the status. Never log what the student typed or the API key.
-        try:
-            detail = response.json().get('error', {}).get('message', '')[:200]
-        except ValueError:
-            detail = ''
-        logging.getLogger('uvicorn.error').error('Chat API returned status %s: %s', response.status_code, detail)
+        logging.getLogger('uvicorn.error').error('Chat API returned status %s', response.status_code)
         raise HTTPException(502, 'The helper is having trouble right now. Please try again.')
     try:
         blocks = response.json().get('content', [])

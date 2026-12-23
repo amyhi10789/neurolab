@@ -12,6 +12,7 @@ function visitPage(hash, replace = false) {
 }
 
 function labRoute() {
+  if (state.community && !$('.app-shell').inert) return '#/community/' + state.community;
   return state.projectId && !$('.app-shell').inert ? '#/project/' + state.projectId : '';
 }
 
@@ -34,6 +35,10 @@ function restoreLabPage(hash) {
   const page = $('#projectsPage');
   if (hash === '#/projects' && account) return showProjects();
   if (page.open) page.close();
+  if (hash.startsWith('#/community/')) {
+    if (labRoute() === hash) return;
+    return openCommunity(hash.slice('#/community/'.length));
+  }
   if (hash.startsWith('#/project/')) {
     if (hash === labRoute()) return visitPage(hash);
     const project = projects.get(hash.slice('#/project/'.length));
@@ -70,7 +75,7 @@ function currentProject(view = canvasView()) {
 }
 
 function saveProject() {
-  if (switchingAccount || !state.projectId || $('.app-shell').inert) return;
+  if (state.community || switchingAccount || !state.projectId || $('.app-shell').inert) return;
   clearTimeout(saveProject.timer);
   saveProject.timer = null;
   const status = $('#savedState');
@@ -122,6 +127,7 @@ function renderProjects() {
       <svg class="arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
       </button>
       <div class="project-actions">
+        <button type="button" data-publish="${id}">${published.has(project.id) ? 'Published' : 'Publish'}</button>
         <button type="button" data-rename="${id}" aria-label="Rename ${name}">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16 12-12a3 3 0 0 1 4 4L8 20l-5 1Z M14 6l4 4"/></svg>
           Rename
@@ -136,7 +142,11 @@ function renderProjects() {
 }
 
 async function deleteProject(project) {
-  if (account) await writeProject('delete', {id: project.id});
+  if (account) {
+    // The owner may have published from another tab since this one loaded.
+    if (communityReady) await managePublication(project.id, 'unpublish');
+    await writeProject('delete', {id: project.id});
+  }
   projects.delete(project.id);
   if (state.projectId !== project.id) return;
   // Detach the editor before navigating so autosave can't recreate this project.
@@ -173,7 +183,7 @@ function bindProjectActions() {
     project = projects.get(button.dataset.delete ?? button.dataset.rename);
     $('#projectActionTitle').textContent = deleting ? 'Delete project?' : 'Rename project';
     $('#deleteWarning').hidden = !deleting;
-    $('#deleteWarning').textContent = `This permanently deletes “${project.title}” and all its blocks. You can’t undo this.`;
+    $('#deleteWarning').textContent = `This permanently deletes “${project.title}” and removes its community listing. You can’t undo this.`;
     $('#renameLabel').hidden = deleting;
     input.disabled = deleting;
     input.value = project.title;
@@ -242,4 +252,185 @@ function bindProjectEvents() {
     selectTask(project.task, project);
   }
   $('#projectGrid').addEventListener('click', reopen);
+}
+
+// Public copies never have a private projectId. This keeps all autosave paths
+// (including sign-in and history navigation) separate from community browsing.
+let communityReady = false;
+let published = new Map();
+let galleryRequest = 0;
+let sharingRequest = 0;
+
+async function communityRequest(path, data = {}, user = null) {
+  if (user) data.token = await user.getIdToken();
+  const response = await postJSON('/community/' + path, data, AbortSignal.timeout(20000));
+  return response.json();
+}
+
+async function refreshSharing() {
+  if (!communityReady || !account) return;
+  const user = account, request = ++sharingRequest;
+  updateSharing();
+  try {
+    const items = await communityRequest('mine', {}, user);
+    if (user !== account || request !== sharingRequest) return;
+    published = new Map(Object.entries(items));
+    updateSharing();
+    if ($('#projectsPage').open) renderProjects();
+  } catch { /* Keep private projects available if sharing is offline. */ }
+}
+
+function updateSharing() {
+  const viewing = !!state.community;
+  const button = $('#shareProject');
+  button.hidden = !account;
+  button.textContent = viewing ? 'Remix' : published.has(state.projectId) ? 'Published' : 'Publish';
+  $('#projectTitle').readOnly = viewing;
+  $('.app-shell').classList.toggle('community-view', viewing);
+  $('#blockLibrary').inert = viewing;
+  $('#modeToggle').inert = viewing;
+  if (viewing) {
+    $('#editorBack').hidden = false;
+    $('#savedState').disabled = true;
+    $('#savedState').textContent = account ? 'Community · View only' : 'View only · Log in to remix';
+  }
+}
+
+async function loadCommunity(after = '') {
+  const request = ++galleryRequest;
+  const grid = $('#communityGrid'), more = $('#moreCommunity'), status = $('#communityStatus');
+  more.hidden = true;
+  status.textContent = 'Loading projects…';
+  try {
+    const page = await communityRequest('list', {after});
+    if (request !== galleryRequest) return;
+    if (!after) grid.replaceChildren();
+    for (const item of page.items) {
+      const task = tasks[item.task];
+      if (!task || !/^[a-f0-9]{64}$/.test(item.id)) continue;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'project-card';
+      card.dataset.publicId = item.id;
+      card.innerHTML = `<span class="project-art" style="background:${task.color}">
+        <svg class="task-art" aria-hidden="true" viewBox="0 0 170 120">${taskArt[item.task]}</svg></span>
+        <span class="project-details"><strong>${escapeHTML(item.title)}</strong>
+        <span>${task.name}</span><small>${Number(item.count)} ${item.count === 1 ? 'block' : 'blocks'}</small></span>
+        <svg class="arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
+      grid.append(card);
+    }
+    status.textContent = grid.children.length ? '' : 'Published projects will appear here.';
+    more.hidden = !page.next;
+    more.textContent = 'Show more';
+    more.onclick = () => loadCommunity(page.next);
+  } catch {
+    if (request !== galleryRequest) return;
+    status.textContent = 'Community projects are unavailable right now.';
+    more.hidden = false;
+    more.textContent = 'Try again';
+    more.onclick = () => loadCommunity(after);
+  }
+}
+
+async function openCommunity(id) {
+  const route = '#/community/' + id;
+  visitPage(route);
+  try {
+    const project = await communityRequest('open', {id});
+    if (location.hash !== route || labRoute() === route) return;
+    saveProject();
+    selectTask(project.task, project, id);
+    centerWorkspace();
+  } catch {
+    if (location.hash !== route) return;
+    visitPage('', true);
+    showChooser(true);
+    showToast('Could not open this community project.');
+  }
+}
+
+function remixCommunity() {
+  if (!account || !state.community || switchingAccount) return;
+  const title = ('Remix of ' + $('#projectTitle').value).slice(0,100);
+  const copy = {...currentProject(), title, id:uid()};
+  selectTask(copy.task, copy);
+  showToast('Your remix is ready to edit.');
+}
+
+async function managePublication(source, action) {
+  const user = account;
+  if (!user || switchingAccount) throw new Error('Log in first.');
+  await writes;
+  if (account !== user || (action === 'publish' && projects.get(source)?.sessionOnly))
+    throw new Error('Save your changes first.');
+  const result = await communityRequest('manage', {source, action}, user);
+  if (account !== user) return;
+  sharingRequest++;
+  if (result.id) published.set(source, result.id);
+  else published.delete(source);
+  updateSharing();
+  if ($('#projectsPage').open) renderProjects();
+}
+
+function bindCommunity() {
+  communityReady = true;
+  const dialog = $('#publishDialog'), confirm = $('#publishConfirm'), remove = $('#unpublish');
+  const error = $('#publishError');
+  let source;
+  async function open(id) {
+    if (!account || !projects.has(id) || switchingAccount) return;
+    source = id;
+    $('#publishName').textContent = projects.get(id).title;
+    error.hidden = true;
+    function showOptions() {
+      const existing = published.has(id);
+      $('#publishTitle').textContent = existing ? 'Manage published project' : 'Publish to the community?';
+      confirm.textContent = existing ? 'Update publication' : 'Publish';
+      remove.hidden = !existing;
+    }
+    showOptions();
+    dialog.showModal();
+    await refreshSharing();
+    if (dialog.open && source === id && !confirm.disabled) showOptions();
+  }
+  async function submit(action) {
+    if (confirm.disabled) return;
+    confirm.disabled = remove.disabled = $('#publishCancel').disabled = true;
+    try {
+      await managePublication(source, action);
+      dialog.close();
+      showToast(action === 'publish' ? 'Published to the community.' : 'Removed from the community.');
+    } catch (err) {
+      error.hidden = false;
+      error.textContent = err instanceof BackendError ? err.message : 'Could not update the publication. Please try again.';
+    } finally {
+      confirm.disabled = remove.disabled = $('#publishCancel').disabled = false;
+    }
+  }
+  dialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
+  $('#publishCancel').onclick = () => dialog.close();
+  confirm.onclick = () => submit('publish');
+  remove.onclick = () => submit('unpublish');
+  $('#shareProject').onclick = () => {
+    if (state.community) return remixCommunity();
+    saveProject();
+    open(state.projectId);
+  };
+  $('#projectGrid').addEventListener('click', event => {
+    const button = event.target.closest('[data-publish]');
+    if (button) open(button.dataset.publish);
+  });
+  $('#communityGrid').onclick = event => {
+    const button = event.target.closest('[data-public-id]');
+    if (button) openCommunity(button.dataset.publicId);
+  };
+  // Keep help buttons and pan/zoom active while blocking all editing gestures.
+  const column = $('#networkColumn');
+  for (const type of ['contextmenu','keydown','click','change','input']) {
+    column.addEventListener(type, event => {
+      if (!state.community || event.target.closest('.help') || event.key === 'Tab') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
 }

@@ -90,6 +90,14 @@ Signed-in projects live in Cloud Firestore. Open the profile menu to access **My
 
 From the project root, run `node --test tests/test-accounts.cjs tests/test-images.cjs tests/test-profiles.cjs` and `python -m unittest discover -s tests` with the project environment active. The Python tests also need `httpx` for FastAPI’s test client. These tests require no credentials and do not verify deployed rules.
 
+### Community projects
+
+Choose **Publish** in the workspace or **My projects** to share a snapshot. Visitors can open the public link, inspect the blocks, train and test. Signed-in members can choose **Remix** to save a private copy. To share later edits or remove a listing, choose **Published**. Existing remixes remain independent.
+
+The server reads the signed-in owner's saved project and writes a separate snapshot, gallery page and owner index in the private Firestore collection `communityProjects`. Keep direct client access to this collection disabled. The public API exposes project titles and block layouts. It leaves account names, contact information and chat history out. Remind students to keep identifying details out of titles.
+
+For local chat, configure `ANTHROPIC_API_KEY` in the server environment or the ignored local `.env` file. Use the FastAPI launcher so private files stay outside the static routes. Render uses its environment settings. If the AI service is unavailable, the workspace offers built-in hints.
+
 ### Before publishing
 
 Use HTTPS, review authorized domains and password reset links, and serve only the frontend assets publicly. Host the PyTorch backend separately or behind the same origin. Firebase Authentication and Firestore do not host the Python trainer. Keep it on localhost until training resource limits, abuse protection and access controls are ready. Check the privacy and consent requirements for your audience before collecting student email addresses.

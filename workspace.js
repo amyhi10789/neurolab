@@ -129,6 +129,9 @@ function renderWorkspace(view = canvasView()) {
   paintPieces(column, state.stacks.map(({ blocks }) =>
     `<div class="stack">${blocks.map(modelBlockHTML).join('')}</div>`).join(''));
   [...column.children].forEach((element, i) => positionElement(element, state.stacks[i]));
+  if (state.community) {
+    column.querySelectorAll('input, select, button:not(.help)').forEach(el => el.disabled = true);
+  }
   sizeCanvas(view);
   updateSummary();
   updateTrainButtons();
@@ -320,6 +323,7 @@ function bindCanvasDrag() {
   function start(event) {
     if (drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, label, .help, .layer-menu')) return;
     const piece = event.target.closest('.dataset-block, .piece');
+    if (piece && state.community) return;
     const datasetId = piece?.dataset.datasetId;
     const palette = !!piece?.closest('#blockList');
     if (!piece && (event.target !== $('#canvasArea') || event.pointerType === 'touch')) return;

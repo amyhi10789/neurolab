@@ -658,7 +658,7 @@ dialog.pp-page:focus { outline: none }
         </fieldset>
         <label class="pp-field"><span>Bio</span>
           <textarea id="ppBio" maxlength="${BIO_LIMIT}" rows="3" placeholder="What do you like to build?"></textarea>
-          <p class="pp-hint"><span id="ppCount">0</span>/${BIO_LIMIT}. Leave out your real name, school, address, email and phone number.</p>
+          <p class="pp-hint"><span id="ppCount">0</span>/${BIO_LIMIT}.</p>
         </label>
         <label class="pp-check"><input type="checkbox" id="ppVisible" checked>
           <span>Let people find my profile when they search for my username</span></label>

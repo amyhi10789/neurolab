@@ -1,14 +1,10 @@
 """Training loop. Yields one dict per epoch so the API can stream progress."""
-import os
 import time
 import torch
 from torch import nn
 
 from builder import build_model, check_shapes, check_size, split_final_softmax
 import datasets
-
-if os.environ.get('RENDER'):
-    torch.set_num_threads(1)
 
 OPTIMIZERS = {
     'Adam': torch.optim.Adam, 'AdamW': torch.optim.AdamW,
@@ -27,16 +23,36 @@ def validate_training(cfg, task=None):
     name = cfg.get('optimizer', 'Adam')
     batch = DEFAULT_BATCH_SIZE
     if task == 'image':        # only image models have a Batch size setting
-        batch = cfg.get('batch_size', DEFAULT_BATCH_SIZE)
-        if type(batch) is not int or not 1 <= batch <= MAX_BATCH:
-            raise ValueError(f'Batch size must be a whole number between 1 and {MAX_BATCH}.')
+        batch = int(cfg.get('batch_size', DEFAULT_BATCH_SIZE))
+        if not 1 <= batch <= MAX_BATCH:
+            raise ValueError(f'Batch size must be between 1 and {MAX_BATCH}.')
     if not 1 <= epochs <= MAX_EPOCHS:
         raise ValueError(f'Rounds must be between 1 and {MAX_EPOCHS}.')
     if not 0 < lr <= 1:
         raise ValueError('Step size must be greater than 0 and at most 1.')
     if name not in OPTIMIZERS:
         raise ValueError(f'Unknown optimizer "{name}".')
+    optimizer_options(name, cfg)   # checks the Advanced optimizer settings too
     return epochs, lr, name, batch
+
+
+def optimizer_options(name, cfg):
+    """Advanced optimizer settings (weight decay, momentum, Nesterov). Anything left out keeps PyTorch's default."""
+    options = {}
+    decay = cfg.get('weight_decay')
+    if decay is not None:
+        if not 0 <= float(decay) <= 1:
+            raise ValueError('Weight decay must be between 0 and 1.')
+        options['weight_decay'] = float(decay)
+    if name in ('SGD', 'RMSprop'):
+        momentum = cfg.get('momentum')
+        if momentum is not None:
+            if not 0 <= float(momentum) <= 0.99:
+                raise ValueError('Momentum must be between 0 and 0.99.')
+            options['momentum'] = float(momentum)
+            if name == 'SGD' and cfg.get('nesterov') and float(momentum) > 0:
+                options['nesterov'] = True
+    return options
 
 
 def r2_score(pred, target):
@@ -45,19 +61,11 @@ def r2_score(pred, target):
     return float(1 - ss_res / ss_tot.clamp_min(1e-12))
 
 
-def evaluate(model, x, y, classification, loss_fn, progress=None, stop=None):
+@torch.no_grad()
+def evaluate(model, x, y, classification, loss_fn):
     model.eval()
     # Avoid holding all the image dataset's convolution activations at once.
-    predictions = []
-    for batch in x.split(128):
-        if stop is not None and stop.is_set():
-            return None
-        # A yield can resume on another worker, so never hold no_grad across it.
-        with torch.no_grad():
-            predictions.append(model(batch))
-        if progress:
-            yield from progress(len(batch), 'Scoring')
-    out = torch.cat(predictions)
+    out = torch.cat([model(batch) for batch in x.split(128)])
     loss = float(loss_fn(out, y))
     metric = float((out.argmax(1) == y).float().mean()) if classification else r2_score(out, y)
     return loss, metric
@@ -70,64 +78,45 @@ def train(spec, seed=0, stop=None):
     epochs, lr, opt_name, batch_size = validate_training(spec.get('training', {}), spec['task'])
     classification = spec['task'] in ('classification', 'image')
 
-    yield {'type': 'phase', 'message': 'Checking your layers'}
-    if spec['dataset'] not in datasets.SHAPES:
-        raise ValueError('Unknown dataset.')
+    xt, yt, xv, yv, info, feature_names, outputs = datasets.load(spec['dataset'])
     model, had_softmax = split_final_softmax(build_model(spec['model']))
-    check_shapes(model, datasets.SHAPES[spec['dataset']], datasets.CLASSES.get(spec['dataset'], 1))
+    check_shapes(model, xt.shape[1:], outputs)
     check_size(model, spec.get('mode', 'advanced'))
 
-    yield {'type': 'phase', 'message': 'Loading examples'}
-    xt, yt, xv, yv, info, feature_names, outputs = datasets.load(spec['dataset'])
-    yield {'type': 'phase', 'message': 'Preparing the optimizer'}
     loss_fn = nn.CrossEntropyLoss() if classification else nn.MSELoss()
-    optimizer = OPTIMIZERS[opt_name](model.parameters(), lr=lr)
+    optimizer = OPTIMIZERS[opt_name](model.parameters(), lr=lr, **optimizer_options(opt_name, spec.get('training', {})))
+    loader = torch.utils.data.DataLoader(
+        torch.utils.data.TensorDataset(xt, yt), batch_size=batch_size, shuffle=True)
+
     started = last_update = time.perf_counter()
-    # Count a training pass and both scoring passes, including partial batches.
-    total = 2 * len(xt) + len(xv)
-
-    def progress(count, phase):
-        nonlocal completed, last_update, last_phase
-        completed += count
-        now = time.perf_counter()
-        if now - last_update >= 0.12 or last_phase != phase:
-            last_update, last_phase = now, phase
-            yield {'type': 'progress', 'epoch': epoch, 'epochs': epochs,
-                   'batch': completed, 'batches': total,  # older clients use the ratio
-                   'fraction': completed / total, 'phase': phase}
-
+    batches = len(loader)
     stopped, epochs_done = False, 0
     for epoch in range(1, epochs + 1):
         model.train()
-        completed, last_phase = 0, None
-        # The datasets already live in tensors. Gather a shuffled batch in one operation.
-        for indices in torch.randperm(len(xt)).split(batch_size):
+        for index, (xb, yb) in enumerate(loader, start=1):
             if stop is not None and stop.is_set():      # checked every batch, so Stop is quick
                 stopped = True
                 break
-            xb, yb = xt.index_select(0, indices), yt.index_select(0, indices)
             optimizer.zero_grad()
             loss = loss_fn(model(xb), yb)
             if not torch.isfinite(loss):
                 raise ValueError('Training diverged (loss became NaN). Try a smaller step size.')
             loss.backward()
             optimizer.step()
-            yield from progress(len(xb), 'Training')
+            now = time.perf_counter()
+            if now - last_update >= 0.2 and index < batches:   # a few updates per second, not one per batch
+                last_update = now
+                yield {'type': 'progress', 'epoch': epoch, 'epochs': epochs, 'batch': index, 'batches': batches}
         if stopped:
             break
-        train_scores = yield from evaluate(model, xt, yt, classification, loss_fn, progress, stop)
-        test_scores = yield from evaluate(model, xv, yv, classification, loss_fn, progress, stop)
-        if train_scores is None or test_scores is None:
-            stopped = True
-            break
-        train_loss, train_metric = train_scores
-        test_loss, test_metric = test_scores
+        train_loss, train_metric = evaluate(model, xt, yt, classification, loss_fn)
+        test_loss, test_metric = evaluate(model, xv, yv, classification, loss_fn)
         yield {'type': 'epoch', 'epoch': epoch, 'epochs': epochs,
                'loss': train_loss, 'metric': train_metric,
                'val_loss': test_loss, 'val_metric': test_metric}
         epochs_done = epoch
     if stopped:                                         # score the partly trained model on the test set
-        test_loss, test_metric = yield from evaluate(model, xv, yv, classification, loss_fn)
+        test_loss, test_metric = evaluate(model, xv, yv, classification, loss_fn)
 
     trained = {'model': model, 'softmax': had_softmax, 'classification': classification,
                'info': info, 'dataset': spec['dataset'], 'feature_names': feature_names,

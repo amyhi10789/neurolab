@@ -209,6 +209,9 @@ function backFromWorkspace() {
 }
 
 function selectTask(taskKey, saved = null, community = null) {
+  // Every way into the workspace (task cards, samples, My projects, community projects, reloads)
+  // plays the opening animation once, including Remix.
+  if (!document.querySelector('.workspace-opening')) animateWorkspaceOpening(taskKey);
   state.community = community;
   state.creator = community && saved?.username;
   // Models train in the student's browser, so the server is not woken up here any more.
@@ -418,8 +421,10 @@ function toggleLab(open) {
 }
 
 function modelJSON() {
-  const { dataset, learning_rate, epochs, optimizer, batch_size } = trainingSettings();
+  const settings = trainingSettings();
+  const { dataset, learning_rate, epochs, optimizer, batch_size } = settings;
   const training = { learning_rate, epochs, optimizer };
+  if (state.mode === 'advanced') Object.assign(training, optimizerExtras(settings));   // Simple mode keeps PyTorch's defaults
   if (state.task === 'image') training.batch_size = batch_size ?? DEFAULT_BATCH_SIZE;
   return {
     project: $('#projectTitle').value,
@@ -470,7 +475,9 @@ function pytorchCode() {
       'data = torch.utils.data.TensorDataset(x, y)',
       'batches = torch.utils.data.DataLoader(data, batch_size=' + (training.batch_size ?? DEFAULT_BATCH_SIZE) + ', shuffle=True)',
       '', 'loss_fn = nn.' + (task === 'regression' ? 'MSELoss' : 'CrossEntropyLoss') + '()',
-      'optimizer = torch.optim.' + training.optimizer + '(model.parameters(), lr=' + training.learning_rate + ')',
+      'optimizer = torch.optim.' + training.optimizer + '(model.parameters(), lr=' + training.learning_rate +
+        [['weight_decay', training.weight_decay], ['momentum', training.momentum], ['nesterov', training.nesterov]]
+          .filter(([, value]) => value).map(([key, value]) => ', ' + key + '=' + pythonValue(value)).join('') + ')',
       '', '# When Train is clicked', 'model.train()', 'for round_number in range(' + training.epochs + '):',
       '    for inputs, targets in batches:', '        optimizer.zero_grad()', '        predictions = model(inputs)',
       '        loss = loss_fn(predictions, targets)', '        loss.backward()', '        optimizer.step()');

@@ -38,11 +38,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr, StrictInt
 
 import chat
-import community
 
 app = FastAPI(title='NeuroLab')
 app.include_router(chat.router)   # POST /chat, the study helper
-app.include_router(community.router)
 lookup_app = registry.app
 PAGES_ORIGIN = 'https://amyhi10789.github.io'
 RENDER_ORIGIN = 'https://neurolab-q5z3.onrender.com'
@@ -66,6 +64,10 @@ class TrainingSettings(BaseModel):
     epochs: int = 20
     optimizer: str = 'Adam'
     batch_size: StrictInt = 32   # same as DEFAULT_BATCH_SIZE in trainer.py
+    # Advanced optimizer settings. Left out (None) means PyTorch's default.
+    weight_decay: Optional[float] = None
+    momentum: Optional[float] = None
+    nesterov: Optional[bool] = None
 
 
 class TrainRequest(BaseModel):

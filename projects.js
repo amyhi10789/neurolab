@@ -414,15 +414,6 @@ function bindCommunity() {
     visitPage('', true);
     showChooser(true);
   };
-  const policy = $('#policyDialog');
-  for (const button of $$('[data-policy]')) {
-    button.onclick = () => {
-      $('#policyTitle').textContent = button.textContent;
-      for (const section of $$('section', policy)) section.hidden = section.id !== button.dataset.policy;
-      policy.showModal();
-      policy.scrollTop = 0;
-    };
-  }
   const dialog = $('#publishDialog'), confirm = $('#publishConfirm'), remove = $('#unpublish');
   const error = $('#publishError');
   let source;

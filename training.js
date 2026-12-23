@@ -131,6 +131,58 @@ const optimizerHelp = {
   RMSprop: 'Adjusts each step based on how steep the slope has been lately. On steep slopes, it slows down to avoid going too far.'
 };
 
+// Advanced optimizer settings. A setting left unset keeps PyTorch's default (AdamW's weight decay is 0.01, the rest start at 0).
+function optimizerExtras(settings) {
+  const name = settings.optimizer || 'Adam';
+  const extras = {};
+  if (name !== 'Adam') extras.weight_decay = settings.weight_decay ?? (name === 'AdamW' ? 0.01 : 0);   // Adam hides it
+  if (name === 'SGD' || name === 'RMSprop') extras.momentum = settings.momentum ?? 0;
+  if (name === 'SGD') extras.nesterov = !!settings.nesterov && extras.momentum > 0;
+  return extras;
+}
+
+// Only show the settings that matter for the chosen optimizer: weight decay for AdamW, SGD and RMSprop,
+// momentum for SGD and RMSprop, and Nesterov for SGD once momentum is above 0.
+function optimizerShows(settings) {
+  const name = settings.optimizer || 'Adam';
+  return {
+    weight_decay: name !== 'Adam',
+    momentum: name === 'SGD' || name === 'RMSprop',
+    nesterov: name === 'SGD' && settings.momentum > 0
+  };
+}
+
+function syncOptimizerFields(host, settings) {
+  const name = settings.optimizer || 'Adam';
+  const decay = $('[data-setting="weight_decay"]', host);
+  if (decay && settings.weight_decay === undefined) decay.value = name === 'AdamW' ? 0.01 : 0;
+  const shows = optimizerShows(settings);
+  for (const key of ['weight_decay', 'momentum', 'nesterov']) {
+    const field = $(`[data-setting="${key}"]`, host);
+    if (!field) continue;
+    field.disabled = !shows[key];
+    field.closest('.setting-field').hidden = !shows[key];
+  }
+}
+
+function advancedOptimizerHTML(settings) {
+  const extras = optimizerExtras(settings);
+  const shows = optimizerShows(settings);
+  return `
+      <div class="setting-field" ${shows.weight_decay ? '' : 'hidden'}>
+        <span>Weight decay <button type="button" class="help setting-help" data-explain="decay" aria-label="Explain weight decay">?</button></span>
+        <input aria-label="Weight decay" data-setting="weight_decay" type="number" min="0" max="1" step="any" required ${shows.weight_decay ? '' : 'disabled'} value="${escapeHTML(extras.weight_decay)}">
+      </div>
+      <div class="setting-field" ${shows.momentum ? '' : 'hidden'}>
+        <span>Momentum <button type="button" class="help setting-help" data-explain="momentum" aria-label="Explain momentum">?</button></span>
+        <input aria-label="Momentum" data-setting="momentum" type="number" min="0" max="0.99" step="any" required ${shows.momentum ? '' : 'disabled'} value="${escapeHTML(settings.momentum ?? 0)}">
+      </div>
+      <div class="setting-field" ${shows.nesterov ? '' : 'hidden'}>
+        <span>Nesterov <button type="button" class="help setting-help" data-explain="nesterov" aria-label="Explain Nesterov momentum">?</button></span>
+        <input aria-label="Nesterov momentum" data-setting="nesterov" type="checkbox" ${shows.nesterov ? '' : 'disabled'} ${settings.nesterov ? 'checked' : ''}>
+      </div>`;
+}
+
 function controlHTML(settings, menu = '') {
   const palette = !menu;
   const title = blockCatalog.control.name;
@@ -166,6 +218,7 @@ function controlHTML(settings, menu = '') {
         <span>Batch size <button type="button" class="help setting-help" data-explain="batch" aria-label="Explain batch size">?</button></span>
         <input aria-label="Batch size" data-setting="batch_size" type="number" min="1" max="256" step="1" required ${state.mode === 'simple' ? 'disabled title="Switch to Advanced mode to change the batch size"' : ''} value="${escapeHTML(settings.batch_size ?? DEFAULT_BATCH_SIZE)}">
       </div>` : ''}
+      ${palette || state.mode !== 'advanced' ? '' : advancedOptimizerHTML(settings)}
     </div>
     ${menu}
   </div>`;
@@ -183,6 +236,15 @@ function bindTraining() {
     }
     if (button.dataset.explain === 'step') {
       return showHelp(button, 'Step size', 'Step size controls how much the model changes after each group of examples.<p>Bigger steps can help it learn faster, but it might jump past a good answer. Smaller steps are more careful and may need more rounds.</p><p>Start at 0.001. If the loss jumps around, try 0.0005.</p>');
+    }
+    if (button.dataset.explain === 'decay') {
+      return showHelp(button, 'Weight decay', 'Weight decay gently pulls every weight toward zero on each update. Models with huge weights tend to memorize their training examples, so a little decay can help them do better on new ones.<p>Try 0.01, then 0.1. Too much decay stops the model from learning anything. A value of 0 turns it off.</p><p>AdamW uses 0.01 unless you change it. SGD and RMSprop start at 0.</p>');
+    }
+    if (button.dataset.explain === 'momentum') {
+      return showHelp(button, 'Momentum', 'Momentum keeps the model moving in the direction it has been heading, like a ball rolling downhill. It helps the model get through bumpy spots and learn faster.<p>It accepts a value between 0 and 0.99. A value of 0 turns it off.</p><p>Works with SGD and RMSprop.</p>');
+    }
+    if (button.dataset.explain === 'nesterov') {
+      return showHelp(button, 'Nesterov momentum', 'Nesterov momentum looks a little way ahead before it decides which way to move, so it can correct course sooner than plain momentum.<p>It needs SGD with a momentum above 0.</p>');
     }
     if (button.dataset.explain === 'batch') {
       return showHelp(button, 'Batch size', 'Batch size is how many images the model studies together before it adjusts what it has learned.<p>With 64 images and a batch size of 16, the model makes 4 updates per round. At 32, it makes 2.</p><p>Smaller batches give more frequent updates. Larger batches use more memory. Try a whole number from 1 to 256.</p>' +
@@ -208,7 +270,8 @@ function bindTraining() {
     }
     if (!palette) pushHistory();
     else if (trainingSettings() === state.defaults) resetResults();
-    settings[key] = field.type === 'number' ? field.valueAsNumber : field.value;
+    settings[key] = field.type === 'checkbox' ? field.checked : field.type === 'number' ? field.valueAsNumber : field.value;
+    if (['optimizer', 'momentum'].includes(key)) syncOptimizerFields(host, settings);
     showSetupHint();
     saveProject();
   }

@@ -439,31 +439,54 @@ const BrowserTrainer = (() => {
     if (!(epochs >= 1 && epochs <= MAX_EPOCHS)) throw new ModelProblem(`Rounds must be between 1 and ${MAX_EPOCHS}.`);
     if (!(lr > 0 && lr <= 1)) throw new ModelProblem('Step size must be greater than 0 and at most 1.');
     if (!OPTIMIZERS.includes(name)) throw new ModelProblem(`Unknown optimizer "${name}".`);
-    return {epochs, lr, name, batch};
+    // Advanced settings. When a setting is missing, PyTorch's defaults apply (weight decay 0.01 for AdamW, otherwise none).
+    const decay = config.weight_decay == null ? (name === 'AdamW' ? 0.01 : 0) : Number(config.weight_decay);
+    if (!(decay >= 0 && decay <= 1)) throw new ModelProblem('Weight decay must be between 0 and 1.');
+    const momentum = config.momentum == null || !['SGD', 'RMSprop'].includes(name) ? 0 : Number(config.momentum);
+    if (!(momentum >= 0 && momentum <= 0.99)) throw new ModelProblem('Momentum must be between 0 and 0.99.');
+    const nesterov = name === 'SGD' && !!config.nesterov && momentum > 0;
+    return {epochs, lr, name, batch, decay, momentum, nesterov};
   }
 
   // Returns {minimize(lossFn) -> cost tensor, dispose()}. Adam and SGD come from TensorFlow.js.
   // RMSprop is written out here because TensorFlow.js puts its epsilon inside the square root and
   // PyTorch puts it outside, which changes the first steps a lot.
-  function makeOptimizer(tf, name, lr, vars) {
+  function makeOptimizer(tf, name, lr, vars, options = {}) {
+    const {decay = 0, momentum = 0, nesterov = false} = options;
+    // Adam, SGD and RMSprop add weight decay to the gradient (an L2 penalty, like PyTorch). AdamW applies
+    // its decay separately, in the training loop, so it is not added here.
+    const penalized = name !== 'AdamW' && decay > 0;
+    const withDecay = lossFn => penalized
+      ? () => lossFn().add(tf.addN(vars.map(v => v.square().sum())).mul(decay / 2))
+      : lossFn;
     if (name === 'RMSprop') {
       const average = new Map(vars.map(v => [v.name, tf.variable(tf.zerosLike(v), false)]));
+      const buffer = new Map(momentum > 0 ? vars.map(v => [v.name, tf.variable(tf.zerosLike(v), false)]) : []);
       return {
         minimize(lossFn) {
-          const {value, grads} = tf.variableGrads(lossFn, vars);
+          const {value, grads} = tf.variableGrads(withDecay(lossFn), vars);
           tf.tidy(() => vars.forEach(v => {
             const g = grads[v.name], square = average.get(v.name);
             square.assign(square.mul(0.99).add(g.square().mul(0.01)));
-            v.assign(v.sub(g.div(square.sqrt().add(1e-8)).mul(lr)));
+            const step = g.div(square.sqrt().add(1e-8));
+            if (momentum > 0) {
+              const moving = buffer.get(v.name);
+              moving.assign(moving.mul(momentum).add(step));
+              v.assign(v.sub(moving.mul(lr)));
+            } else {
+              v.assign(v.sub(step.mul(lr)));
+            }
           }));
           Object.values(grads).forEach(g => g.dispose());
           return value;
         },
-        dispose() { average.forEach(t => t.dispose()); }
+        dispose() { average.forEach(t => t.dispose()); buffer.forEach(t => t.dispose()); }
       };
     }
-    const optimizer = name === 'SGD' ? tf.train.sgd(lr) : tf.train.adam(lr, 0.9, 0.999, 1e-8);   // Adam and AdamW
-    return {minimize: lossFn => optimizer.minimize(lossFn, true, vars), dispose: () => optimizer.dispose()};
+    const optimizer = name === 'SGD'
+      ? (momentum > 0 ? tf.train.momentum(lr, momentum, nesterov) : tf.train.sgd(lr))
+      : tf.train.adam(lr, 0.9, 0.999, 1e-8);   // Adam and AdamW
+    return {minimize: lossFn => optimizer.minimize(withDecay(lossFn), true, vars), dispose: () => optimizer.dispose()};
   }
 
   // ---------------------------------------------------------------- training
@@ -506,7 +529,7 @@ const BrowserTrainer = (() => {
     disposeRun(current);                  // free the last model before the backend may change
     current = null;
     const tf = await useBackend(isImage ? 'image' : 'table');
-    const {epochs, lr, name, batch} = validateTraining(spec.training || {}, isImage);
+    const {epochs, lr, name, batch, decay, momentum, nesterov} = validateTraining(spec.training || {}, isImage);
     const classification = spec.task !== 'regression';
     const data = await loadDataset(dataset);
     if (!!data.image !== isImage) throw new BrowserUnavailable('dataset does not match the task');
@@ -521,7 +544,7 @@ const BrowserTrainer = (() => {
     control.afterBuild?.(built);                              // test hook
     const run = {built, trainable, hadSoftmax, data, classification, isImage, inputShape};
     const vars = trainable.flatMap(item => item.vars);
-    const optimizer = makeOptimizer(tf, name, lr, vars);
+    const optimizer = makeOptimizer(tf, name, lr, vars, {decay, momentum, nesterov});
     const random = rng(SEED);
 
     const rows = data.y_train.length, testRows = data.y_test.length, outputs = data.outputs;
@@ -576,13 +599,17 @@ const BrowserTrainer = (() => {
             if (control.cancel) return;
             if (control.stop) { stopped = true; break; }     // checked every batch, so Stop is quick
             const start = (index - 1) * batch, size = Math.min(batch, rows - start);
-            if (name === 'AdamW') {                          // decoupled weight decay (PyTorch default 0.01)
-              tf.tidy(() => vars.forEach(v => v.assign(v.mul(1 - lr * 0.01))));
-            }
+            // AdamW's decoupled weight decay shrinks the weights the gradient was measured at, then takes the
+            // usual Adam step. So: remember the weights, step, then subtract lr * decay * (the remembered weights).
+            const before = name === 'AdamW' && decay > 0 ? vars.map(v => v.clone()) : null;
             const cost = tf.tidy(() => {
               const xb = sliceRows(shuffled[0], start, size), yb = sliceRows(shuffled[1], start, size);
               return optimizer.minimize(() => lossOf(forwardAll(trainable, xb, true), yb));
             });
+            if (before) {
+              tf.tidy(() => vars.forEach((v, k) => v.assign(v.sub(before[k].mul(lr * decay)))));
+              before.forEach(t => t.dispose());
+            }
             // Reading the loss makes the computer wait for the graphics card, so images check it every few batches.
             if (!isImage || index % 8 === 0 || index === batches) {
               const value = cost.dataSync()[0];

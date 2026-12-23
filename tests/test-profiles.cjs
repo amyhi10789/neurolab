@@ -7,12 +7,13 @@ const script = fs.readFileSync(__dirname + '/../profile.js', 'utf8');
 function fixture() {
   const nodes = {}, events = {}, calls = [];
   const $ = id => nodes[id] ??= {
-    hidden:true, value:'', classList:{toggle(){}}, focus(){}, reset(){},
+    hidden:true, value:'', classList:{toggle(){},contains(){return false;}}, focus(){}, reset(){},
     showModal(){this.open=true;}, close(){this.open=false;events[id+'close']?.();},
     addEventListener(name, fn){events[id+name]=fn;}
   };
   $('#settingsForm').elements = {firstName:$('first'),lastName:$('last'),birthday:$('birthday'),
     email:$('email'),password:$('password')};
+  $('#usernameForm').elements = {handle:$('handle'),currentPassword:$('currentPassword')};
   $('#actionForm').elements = {password:$('password'),repeat:$('repeat')};
   const profile = {firstName:'Test',lastName:'Learner',birthday:'2010-01-01',family:true,ready:false,email:''};
   const context = vm.createContext({
@@ -23,6 +24,7 @@ function fixture() {
     account:{getIdToken:async fresh=>fresh?'recent':'session', email:'sample@example.org'},
     signupRequest:async(action,data)=>{
       calls.push({action,data});
+      if(action==='rename') return {username:data.username};
       return action==='profile' ? {...profile} : {message:'Saved'};
     },
     sdk:{reload:async()=>{},EmailAuthProvider:{credential:()=>({})},
@@ -107,4 +109,24 @@ test('guardian setup banner clears during confirmation and stays off after appro
   await settings.refresh();
   assert.equal($('#emailBanner').hidden,true);
   assert.doesNotMatch($('#profileNote').textContent,/Waiting/);
+});
+
+test('rename confirms password and updates the public handle', async()=>{
+  const {run,profile,events,calls,$}=fixture();
+  profile.username='OldName';
+  const settings=run('initProfileSettings(()=>({sdk}))');
+  await settings.open();
+  $('#changeUsername').onclick();
+  assert.equal($('handle').value, 'OldName');
+  $('handle').value='NewName';
+  $('currentPassword').value='test password';
+  await events['#usernameFormsubmit']({preventDefault(){}});
+  assert.ok(events.verified);
+  const request=calls.find(c=>c.action==='rename');
+  assert.equal(request.data.token,'recent');
+  assert.equal(request.data.username,'NewName');
+  assert.ok(!('password' in request.data));
+  assert.equal($('#savedUsername').textContent,'NewName');
+  assert.equal($('currentPassword').value,'');
+  assert.match($('#settingsStatus').textContent,/Username saved/);
 });

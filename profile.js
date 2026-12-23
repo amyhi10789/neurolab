@@ -3,6 +3,8 @@ function initProfileSettings(getConnection) {
   const page = $('#settingsPage'), overview = $('#settingsOverview'), form = $('#settingsForm');
   const fields = $('#settingsFields'), save = $('#saveSettings'), status = $('#settingsStatus');
   const banner = $('#emailBanner');
+  const rename = $('#usernameForm');
+  rename.hidden = true;
   const { firstName, lastName, birthday, email, password } = form.elements;
   let current, timer, pending, saving = false;
 
@@ -22,7 +24,7 @@ function initProfileSettings(getConnection) {
     if (user !== account) return;
     current = profile;
     banner.hidden = !!profile.guardianPending || (!profile.ready && !profile.missingGuardian);
-    if (!page.hidden && form.hidden) summarize(profile);
+    if (!page.hidden && form.hidden && rename.hidden) summarize(profile);
     $('#bannerAction').hidden = false;
     $('#bannerText').textContent = profile.missingGuardian
       ? 'Add a parent or guardian email for password resets.'
@@ -78,6 +80,9 @@ function initProfileSettings(getConnection) {
   }
 
   function summarize(p) {
+    const name = p.username || account.displayName;
+    $('#savedUsername').textContent = name || 'Not set';
+    $('#settingsUser').textContent = name ? '@' + name : '';
     $('#savedFirst').textContent = p.firstName || 'Not set';
     $('#savedLast').textContent = p.lastName || 'Not set';
     $('#savedBirthday').textContent = displayDate(p.birthday);
@@ -129,6 +134,8 @@ function initProfileSettings(getConnection) {
   function hide() {
     if (page.hidden) return;
     page.hidden = true;
+    rename.hidden = true;
+    rename.reset();
     form.reset();
     document.title = 'NeuroLab';
   }
@@ -136,6 +143,48 @@ function initProfileSettings(getConnection) {
   $('#bannerAction').onclick = () => open(true);
   for (const button of $$('.settings-button')) button.addEventListener('click', () => open());
   $('#editDetails').onclick = () => edit();
+  $('#changeUsername').onclick = () => {
+    if (!current || saving) return;
+    overview.hidden = true;
+    rename.hidden = false;
+    rename.elements.handle.value = current.username || account.displayName || '';
+    rename.elements.handle.focus();
+    showStatus('');
+  };
+  $('#cancelUsername').onclick = () => {
+    rename.reset();
+    rename.hidden = true;
+    showStatus('');
+    summarize(current);
+  };
+  rename.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!account || saving) return;
+    const user = account;
+    const {handle, currentPassword} = rename.elements;
+    const username = handle.value.trim();
+    saving = handle.disabled = $('#saveUsername').disabled = $('#cancelUsername').disabled = true;
+    showStatus('Saving…');
+    try {
+      const {sdk} = getConnection();
+      await sdk.reload(user);
+      await sdk.reauthenticateWithCredential(user, sdk.EmailAuthProvider.credential(user.email, currentPassword.value));
+      const result = await signupRequest('rename', {username, token:await user.getIdToken(true)});
+      if (account !== user) return;
+      current.username = result.username;
+      for (const label of $$('.profile-name')) label.textContent = '@' + result.username;
+      rename.hidden = true;
+      summarize(current);
+      showStatus('Username saved. Use ' + result.username + ' to log in.');
+      if ($('#taskModal').classList.contains('active')) loadCommunity();
+      sdk.reload(user).catch(() => {});
+    } catch (err) {
+      showStatus(accountMessage(err), true);
+    } finally {
+      currentPassword.value = '';
+      saving = handle.disabled = $('#saveUsername').disabled = $('#cancelUsername').disabled = false;
+    }
+  });
   $('#cancelDetails').onclick = () => {
     form.reset();
     form.hidden = true;

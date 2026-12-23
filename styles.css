@@ -435,7 +435,6 @@ svg {
   font-size: 15px
 }
 
-#communityGrid,
 #projectGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(285px, 100%), 1fr));
@@ -2857,12 +2856,6 @@ body:has(#settingsPage:not([hidden])) :is(.app-shell, #taskModal, #emailBanner) 
 
 #leaveDiscard { color: #a53050 }
 /* Community gallery and view-only workspaces */
-#taskModal .task-modal { padding-top: 38px }
-.community { margin: 52px auto 30px; border-top: 1px solid var(--line); padding-top: 32px }
-.community h2 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.04em; font-weight: 950 }
-#communityGrid .project-card { padding: 0; width: 100%; min-width: 0 }
-#communityStatus { color: var(--muted); margin: 16px 0; font-weight: 700 }
-#moreCommunity { background: var(--mist); color: var(--violet); padding: 10px 20px }
 #shareProject, #publishConfirm { padding: 8px 14px; font-size: 14px; font-weight: 850; border-radius: 12px; background: var(--violet); color: white }
 #shareProject:hover, #publishConfirm:hover { background: #61439c }
 #publishDialog { width: min(450px, 94vw) }
@@ -2883,38 +2876,65 @@ body:has(#settingsPage:not([hidden])) :is(.app-shell, #taskModal, #emailBanner) 
   .community { margin-top: 32px }
 }
 
-.chat-launch { position: absolute; left: 20px; bottom: 20px; z-index: 6; display: inline-flex; align-items: center; gap: 7px;
-  padding: 9px 15px; border-radius: 999px; background: #7756b4; color: #fff; border: 1px solid #654399;
-  font-size: 13px; font-weight: 850; box-shadow: 0 3px 12px #392f4430; cursor: pointer }
-.chat-launch:hover { background: #67439e }
-.chat-launch svg { width: 17px; height: 17px }
-.chat-panel { position: absolute; left: 20px; bottom: 68px; z-index: 6; width: min(340px, calc(100% - 40px));
-  height: min(430px, calc(100% - 100px)); display: flex; flex-direction: column; overflow: hidden;
-  background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 8px 28px #3726412e }
-.chat-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px;
-  background: var(--mist); color: var(--violet); font-weight: 900 }
-.chat-head button { width: 26px; height: 26px; border-radius: 50%; font-size: 18px; line-height: 1; color: var(--violet) }
-.chat-head button:hover { background: #e7dcff }
-.chat-log { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 6px; scrollbar-width: thin }
-.chat-msg { max-width: 88%; padding: 8px 11px; border-radius: 14px; font-size: 13px; font-weight: 700; line-height: 1.4;
-  white-space: pre-wrap; overflow-wrap: anywhere }
-.chat-msg.bot { align-self: flex-start; background: #f7f2ff; border: 1px solid #e3d9f6 }
-.chat-msg.me { align-self: flex-end; background: #7756b4; color: #fff }
-.chat-msg.err { align-self: flex-start; background: #fff0f4; border: 1px solid #f0c4d0; color: #a53050 }
-.chat-msg.wait { color: var(--muted) }
-.chat-suggest { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px }
-.chat-suggest button { padding: 5px 10px; border-radius: 999px; border: 1px solid #d8cfe4; background: #fff; color: var(--violet); font-size: 12px; font-weight: 800 }
-.chat-suggest button:hover { background: var(--mist) }
-.chat-form { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line) }
-.chat-form input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #d8cfe4; border-radius: 11px; font-size: 13px; font-weight: 700 }
-.chat-form button { padding: 0 13px; border-radius: 11px; background: #7756b4; color: #fff; font-size: 13px; font-weight: 850 }
-.chat-form button:disabled { opacity: .5 }
-.chat-note { padding: 0 12px 9px; font-size: 10.5px; color: var(--muted); line-height: 1.35 }
-@media (prefers-reduced-motion: no-preference) { .chat-panel { animation: chat-in .15s ease-out } }
-@keyframes chat-in { from { opacity: 0; transform: translateY(6px) } }
-#codePanel:not([hidden]) ~ .chat-launch { bottom: calc(var(--code-height) + 14px) }
-@container workspace (max-width: 360px) {
-  .chat-launch { font-size: 0; gap: 0; padding: 11px; left: 12px }
-  .view-controls { right: 12px }
+
+#taskModal .task-modal { padding-top: 44px; min-width: 0 }
+.community {
+  margin: 42px auto 22px;
+  border: 2px solid #ded5ee;
+  border-radius: 22px;
+  background: white;
+  overflow: hidden;
+  box-shadow: 0 3px #e9e2f5;
 }
-.workspace { container: workspace / inline-size }
+.community h2 {
+  text-align: left;
+  font-size: 20px;
+  font-weight: 950;
+  background: var(--mist);
+  color: var(--ink);
+  padding: 12px 22px;
+  border-bottom: 1px solid #e3daf0;
+  margin: 0;
+}
+.community-row { display: flex; align-items: center; gap: 12px; padding: 0 14px }
+.community-row:has(#communityGrid:empty) { display: none }
+.community-row > button {
+  flex: 0 0 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--violet);
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.community-row > button svg { width: 18px; height: 18px }
+.community-row > button:hover:enabled { background: var(--mist) }
+.community-row > button:disabled { opacity: .32 }
+#communityGrid {
+  --cards: 5;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% + 16px) / var(--cards) - 16px);
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding: 20px 0;
+}
+.community-card { text-align: left; scroll-snap-align: start; min-width: 0; padding: 0 }
+.community-card:focus-visible { outline-offset: -2px; border-radius: 14px }
+.community-card .project-art { aspect-ratio: 4/3; border-radius: 14px; padding: 6px; border: 1px solid #392f4422 }
+.community-card .task-art { width: 100%; height: 100%; transition: transform .18s }
+.community-card:hover .task-art { transform: scale(1.06) }
+.community-card strong, .community-card .creator { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.community-card strong { font-size: 16px; color: var(--violet); font-weight: 950; margin-top: 8px }
+.community-card .creator { font-size: 13px; color: var(--muted); font-weight: 800 }
+#communityStatus { color: var(--muted); margin: 24px 12px }
+#communityStatus:empty { display: none }
+#retryCommunity { color: var(--violet); margin-bottom: 16px }
+#changeUsername { color: var(--violet); margin-top: 10px }
+@media (max-width: 900px) { #communityGrid { --cards: 4 } }
+@media (max-width: 790px) { #communityGrid { --cards: 2 } }
+@media (max-width: 390px) { #communityGrid { --cards: 1 } }

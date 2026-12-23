@@ -292,46 +292,69 @@ function updateSharing() {
   if (viewing) {
     $('#editorBack').hidden = false;
     $('#savedState').disabled = true;
-    $('#savedState').textContent = account ? 'Community · View only' : 'View only · Log in to remix';
+    $('#savedState').textContent = state.creator ? '@' + state.creator + ' / View only' : account ? 'Community · View only' : 'View only · Log in to remix';
   }
+}
+
+let nextGalleryPage = '';
+let loadingGallery = false;
+function galleryArrows() {
+  const grid = $('#communityGrid');
+  $('#prevCommunity').disabled = grid.scrollLeft < 2;
+  $('#moreCommunity').disabled = loadingGallery ||
+    (!nextGalleryPage && grid.scrollLeft + grid.clientWidth >= grid.scrollWidth - 2);
+}
+
+function moveGallery(direction) {
+  const grid = $('#communityGrid');
+  const card = grid.firstElementChild;
+  if (!card) return;
+  const step = card.getBoundingClientRect().width + 16;
+  const distance = step * Math.max(1, Math.floor((grid.clientWidth + 16) / step));
+  grid.scrollBy({left:direction * distance, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
 }
 
 async function loadCommunity(after = '') {
   const request = ++galleryRequest;
-  const grid = $('#communityGrid'), more = $('#moreCommunity'), status = $('#communityStatus');
-  more.hidden = true;
+  const grid = $('#communityGrid'), status = $('#communityStatus'), retry = $('#retryCommunity');
+  loadingGallery = true;
+  retry.hidden = true;
+  galleryArrows();
   status.textContent = 'Loading projects…';
   try {
     const page = await communityRequest('list', {after});
     if (request !== galleryRequest) return;
     if (!after) grid.replaceChildren();
+    nextGalleryPage = page.next;
     for (const item of page.items) {
       const task = tasks[item.task];
       if (!task || !/^[a-f0-9]{64}$/.test(item.id)) continue;
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'project-card';
+      card.className = 'community-card';
       card.dataset.publicId = item.id;
+      card.title = item.title;
       card.innerHTML = `<span class="project-art" style="background:${task.color}">
         <svg class="task-art" aria-hidden="true" viewBox="0 0 170 120">${taskArt[item.task]}</svg></span>
-        <span class="project-details"><strong>${escapeHTML(item.title)}</strong>
-        <span>${task.name}</span><small>${Number(item.count)} ${item.count === 1 ? 'block' : 'blocks'}</small></span>
-        <svg class="arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
+        <strong>${escapeHTML(item.title)}</strong>
+        <span class="creator">${item.username ? '@' + escapeHTML(item.username) : 'NeuroLab member'}</span>`;
       grid.append(card);
     }
     status.textContent = grid.children.length ? '' : 'Published projects will appear here.';
-    more.hidden = !page.next;
-    more.textContent = 'Show more';
-    more.onclick = () => loadCommunity(page.next);
+    if (after) moveGallery(1);
+    else grid.scrollLeft = 0;
   } catch {
     if (request !== galleryRequest) return;
     status.textContent = 'Community projects are unavailable right now.';
-    more.hidden = false;
-    more.textContent = 'Try again';
-    more.onclick = () => loadCommunity(after);
+    retry.hidden = false;
+    retry.onclick = () => loadCommunity(after);
+  } finally {
+    if (request === galleryRequest) {
+      loadingGallery = false;
+      galleryArrows();
+    }
   }
 }
-
 async function openCommunity(id) {
   const route = '#/community/' + id;
   visitPage(route);
@@ -374,6 +397,14 @@ async function managePublication(source, action) {
 
 function bindCommunity() {
   communityReady = true;
+  const grid = $('#communityGrid');
+  grid.addEventListener('scroll', galleryArrows, {passive:true});
+  window.addEventListener('resize', galleryArrows);
+  $('#prevCommunity').onclick = () => moveGallery(-1);
+  $('#moreCommunity').onclick = () => {
+    if (grid.scrollLeft + grid.clientWidth < grid.scrollWidth - 2) moveGallery(1);
+    else if (nextGalleryPage) loadCommunity(nextGalleryPage);
+  };
   const dialog = $('#publishDialog'), confirm = $('#publishConfirm'), remove = $('#unpublish');
   const error = $('#publishError');
   let source;

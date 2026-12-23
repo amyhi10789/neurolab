@@ -6,8 +6,8 @@ const vm = require('node:vm');
 
 function builder() {
   const context = vm.createContext({
-    window: {}, location: {origin: 'http://localhost'},
-    document: {querySelector: () => ({value: 'Image project'})}
+    window: {}, URL, location: {origin: 'http://localhost'},
+    document: {baseURI:'http://localhost/', createElement:()=>({}), head:{append(){}}, querySelector: () => ({value: 'Image project'})}
   });
   const run = code => vm.runInContext(code, context);
   for (const file of ['workspace.js', 'training.js', 'app.js']) {
@@ -89,8 +89,8 @@ test('Control snaps after a layer but the avatar explains how to fix it before t
   `);
   assert.equal(run('targets.map(t => t.index).join()'), '1,2,3');
   run('dropStack({moving:[control], snap:nearestSnap(targets, {x:0,y:100}, 240)}); placeDataset("mnist", control)');
-  assert.match(run('trainingIssue()'), /orange block right under/);
-  assert.match(run('let hint; say = message => hint = message; showSetupHint(); hint'), /all your layers fit inside/);
+  assert.match(run('trainingIssue()'), /orange .*under the Train event/);
+  assert.match(run('let hint; say = message => hint = message; showSetupHint(); hint'), /orange .*under the Train event/);
   assert.doesNotMatch(run('pytorchCode()'), /optimizer.step/);
   assert.equal(run('snapTargets(null, [createBlock("control")]).length'), 0);
   assert.equal(run('modelJSON().model.map(l => l.type).join()'), 'Flatten,Linear');

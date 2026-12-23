@@ -43,6 +43,25 @@ class Session(BaseModel):
     token: SecretStr
 
 
+class Rename(Session):
+    username: str
+
+
+@registry.cloud_operation
+def rename(data):
+    user = current_user(data, recent=True)
+    db = database()
+    handle = data.username.strip()
+    registry.rename_handle(db.transaction(), db, user, handle)
+    # Login, attribution and settings use the transactional registry, even
+    # if refreshing the Firebase display name has to be retried later.
+    try:
+        auth.update_user(user.uid, display_name=handle, app=registry.app)
+    except (registry.FirebaseError, registry.GoogleAuthError, OSError):
+        logging.warning('Could not synchronize Firebase display name')
+    return {'username': handle}
+
+
 class Edit(Details, Session):
     email: str = ''
 
@@ -97,6 +116,8 @@ def get_profile(session):
     user = current_user(session)
     details = details_for(user.uid)
     profile = describe(user, details)
+    creator = registry.creator_ref(database(), user.uid).get(timeout=8).to_dict() or {}
+    profile['username'] = creator.get('username') or user.display_name
     guardian = details.get('guardian')
     with link_lock:
         for item in links.values():

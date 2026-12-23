@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="NeuroLab is a visual, block-based neural network builder for learning PyTorch." />
   <title>NeuroLab</title>
-  <link rel="stylesheet" href="styles.css?v=community1" />
+  <link rel="stylesheet" href="styles.css?v=gallery2" />
   <meta name="referrer" content="no-referrer" />
   <link rel="icon" href="brain.svg" />
 </head>
@@ -25,6 +25,7 @@
       <div class="settings-card">
       <div id="settingsOverview" hidden>
         <dl>
+          <div><dt>Username</dt><dd id="savedUsername"></dd></div>
           <div><dt>First name</dt><dd id="savedFirst"></dd></div>
           <div><dt>Last name</dt><dd id="savedLast"></dd></div>
           <div><dt>Birthday</dt><dd id="savedBirthday"></dd></div>
@@ -33,7 +34,15 @@
         </dl>
         <p id="profileNote"></p>
         <button class="primary-action" id="editDetails" type="button">Edit details</button>
+        <button class="ghost-button" id="changeUsername" type="button">Change username</button>
       </div>
+      <form id="usernameForm" class="profile-form" hidden>
+        <label>New username<input name="handle" required pattern="[a-zA-Z0-9_]{3,20}" maxlength="20" autocomplete="username"></label>
+        <small>Use 3 to 20 letters, numbers or underscores. This name appears on your community projects and becomes your login. Leave out your real name.</small>
+        <label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label>
+        <button class="primary-action" type="submit" id="saveUsername">Save username</button>
+        <button class="ghost-button" type="button" id="cancelUsername">Cancel</button>
+      </form>
       <form id="settingsForm" class="profile-form" hidden>
       <fieldset id="settingsFields" disabled>
         <div class="name-pair">
@@ -82,7 +91,7 @@
       <div id="permissionReview" hidden>
         <div class="permission-notice">
           <h2>What are you approving?</h2>
-          <p>Your child can build and test models, then save private projects, and choose to publish project titles and blocks for anyone to see and members to remix. They can also use NeuroLab as a guest
+          <p>Your child can build and test models, then save private projects, and choose to publish their username, project titles and blocks for anyone to see and members to remix. They can also use NeuroLab as a guest
             without saving.</p>
           <p>NeuroLab saves your child's name and birthday privately. Your email receives password resets and birthday corrections. At 13, your child can verify a personal email to manage their account.</p>
           <p>Firebase handles their username and sign-in. No child email is needed. Firestore stores project names, blocks, settings and
@@ -243,21 +252,6 @@
           </button>
         </div>
 
-    <section class="chat-panel" id="chatPanel" hidden aria-label="Ask for help">
-      <div class="chat-head"><span>Ask for help</span>
-        <button type="button" id="chatClose" aria-label="Close help chat">×</button></div>
-      <div class="chat-log" id="chatLog" role="log" aria-live="polite"></div>
-      <div class="chat-suggest" id="chatSuggest"></div>
-      <form class="chat-form" id="chatForm">
-        <input id="chatInput" maxlength="500" autocomplete="off" placeholder="Ask a question…" aria-label="Your question">
-        <button type="submit" id="chatSend">Send</button>
-      </form>
-      <p class="chat-note">AI helper, so it can make mistakes. Please don’t share your name or other personal information. Chats aren’t saved.</p>
-    </section>
-    <button type="button" class="chat-launch" id="chatLaunch" aria-expanded="false" aria-controls="chatPanel">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>
-      Ask for help
-    </button>
       </section>
 
       <aside class="lab-panel" id="trainingLab" aria-label="Training lab">
@@ -367,9 +361,17 @@
       <div class="task-options" id="taskOptions"></div>
       <section class="community" aria-labelledby="communityTitle">
         <h2 id="communityTitle">Community projects</h2>
-        <div id="communityGrid"></div>
+        <div class="community-row">
+          <button type="button" id="prevCommunity" aria-label="Previous projects" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+          </button>
+          <div id="communityGrid" tabindex="0" aria-label="Published projects"></div>
+          <button type="button" id="moreCommunity" aria-label="Next projects" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+        </div>
         <p id="communityStatus" role="status"></p>
-        <button id="moreCommunity" class="ghost-button" type="button" hidden>Show more</button>
+        <button id="retryCommunity" class="ghost-button" type="button" hidden>Try again</button>
       </section>
     </div>
   </div>
@@ -540,7 +542,7 @@
   <dialog id="publishDialog" aria-labelledby="publishTitle">
     <h2 id="publishTitle">Publish project?</h2>
     <p id="publishName"></p>
-    <p>Anyone can see the title and blocks. Members can remix a copy. Keep personal information out of the title.</p>
+    <p>Anyone can see your username, the title and blocks. Members can remix a copy. Keep personal information out of the title.</p>
     <p>Future edits stay private until you publish again. Unpublishing won't remove existing remixes.</p>
     <p id="publishError" role="alert" hidden></p>
     <div class="clear-actions">
@@ -563,15 +565,14 @@
   <div class="help-popover" id="helpPopover" role="dialog" aria-modal="false"></div>
 
   <script src="pieces.js?v=batch1"></script>
-  <script src="workspace.js?v=community1"></script>
-  <script src="projects.js?v=community1"></script>
-  <script src="browser-trainer.js?v=hybrid1"></script>
-  <script src="training.js?v=hybrid1"></script>
+  <script src="workspace.js?v=gallery2"></script>
+  <script src="projects.js?v=gallery2"></script>
+  <script src="training.js?v=gallery2"></script>
   <script src="firebase-config.js?v=cloud1"></script>
-  <script src="profile.js?v=personalEmail1"></script>
-  <script src="accounts.js?v=community1"></script>
-  <script src="chat.js?v=community1"></script>
-  <script src="app.js?v=community1"></script>
+  <script src="profile.js?v=gallery2"></script>
+  <script src="accounts.js?v=gallery2"></script>
+  <script src="chat.js?v=gallery2"></script>
+  <script src="app.js?v=gallery2"></script>
 </body>
 
 </html>

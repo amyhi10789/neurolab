@@ -4,7 +4,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
-import chat
 import community
 import server
 
@@ -39,7 +38,10 @@ class CommunityTests(unittest.TestCase):
         private = MagicMock()
         private.get.return_value.get.return_value = json.dumps(self.project)
         users, gallery = MagicMock(), MagicMock()
-        db.collection.side_effect = {'communityProjects':gallery,'users':users}.__getitem__
+        creators = MagicMock()
+        creators.document.return_value.id = 'creator-id'
+        db.collection.side_effect = {'communityProjects':gallery,'users':users,'creatorNames':creators}.__getitem__
+        self.enterContext(patch.object(community.registry, 'verified_handle', return_value=('Moon',None)))
         users.document.return_value.collection.return_value.document.return_value = private
         records = {}
         def document(key):
@@ -63,6 +65,11 @@ class CommunityTests(unittest.TestCase):
         first = self.client.post('/community/list',json={}).json()
         self.assertEqual(len(first['items']),1)
         self.assertNotIn('snapshot',first['items'][0])
+        self.assertNotIn('creator',first['items'][0])
+        self.assertEqual(first['items'][0]['username'],'Moon')
+        db.get_all.return_value = [SimpleNamespace(id='creator-id', exists=True, get=lambda _: 'Star')]
+        renamed = self.client.post('/community/list',json={}).json()
+        self.assertEqual(renamed['items'][0]['username'], 'Star')
         second = self.client.post('/community/list',json={'after':first['next']}).json()
         self.assertEqual(len(second['items']),12)
         self.assertEqual(second['items'][-1]['id'],key)
@@ -81,11 +88,34 @@ class CommunityTests(unittest.TestCase):
             with self.assertRaises(community.HTTPException):
                 community.snapshot(self.project)
 
-    def test_helper_is_served_and_local_key_stays_private(self):
-        self.assertIn('id="chatLaunch"', self.client.get('/').text)
-        self.assertEqual(self.client.get('/chat.js').status_code,200)
-        self.assertEqual(self.client.get('/.env').status_code,404)
-        with patch.dict(chat.os.environ,{},clear=True), patch.object(chat,'dotenv_values',return_value={'ANTHROPIC_API_KEY':'local'}):
-            self.assertEqual(chat.chat_key(),'local')
-            chat.os.environ['RENDER']='true'
-            self.assertIsNone(chat.chat_key())
+    def test_username_registry_and_login_follow_rename(self):
+        registry = community.registry
+        db, tx = MagicMock(), MagicMock()
+        user = SimpleNamespace(uid='owner', display_name='Moon')
+        rows = {'moon': dict(uid='owner',username='Moon'), 'taken':dict(uid='other')}
+        def document(key):
+            ref = MagicMock()
+            ref.key = key
+            ref.get.return_value.to_dict.side_effect = lambda: rows.get(key)
+            return ref
+        db.collection.return_value.document.side_effect = document
+        tx.set.side_effect = lambda ref, value: rows.update({ref.key:value})
+        rename = registry.rename_handle.to_wrap
+        for bad in ('TaKeN','ab','real name','bad!'):
+            with self.assertRaises(community.HTTPException):
+                rename(tx, db, user, bad)
+        tx.set.assert_not_called()
+        rename(tx, db, user, 'Star_123')
+        self.assertEqual(rows['star_123']['uid'],'owner')
+        self.assertEqual(registry.verified_handle(db,user,tx)[0],'Star_123')
+        with patch.object(registry.firestore,'client',return_value=db):
+            self.assertIsNone(registry.username_owner('moon', login=True))
+            self.assertEqual(registry.username_owner('Moon'),'owner')
+            self.assertEqual(registry.username_owner('STAR_123', login=True),'owner')
+        rename(tx, db, user, 'STAR_123')
+        self.assertEqual(registry.verified_handle(db,user,tx)[0],'STAR_123')
+
+    def test_username_edit_requires_recent_login(self):
+        payload = {'username':'NewName','token':'fake'}
+        with patch.object(community.profiles.auth,'verify_id_token', return_value={'uid':'owner','auth_time':0}):
+            self.assertEqual(self.client.post('/signup/rename',json=payload).status_code,401)

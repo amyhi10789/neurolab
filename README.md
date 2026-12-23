@@ -1,14 +1,6 @@
 # NeuroLab
 
-NeuroLab is a visual neural network builder for students. Train and Test normally run on the student's device in a background worker. The PyTorch preview still shows the Python equivalent of the blocks. TensorFlow.js and PyTorch can give different numerical results.
-
-### Hybrid training
-
-The worker loads only the selected dataset. Larger models try WebGPU, then WebGL for convolutions or WebAssembly for other models, with CPU as the local fallback. Small numerical models start on CPU. The worker holds the weights for testing until you change the model, start a new run or leave the page.
-
-If local training cannot start, the app can send the model settings and dataset ID to the PyTorch server. Invalid stacks stay in the editor. A run that has already reported progress won't silently start over. On the shared Render service, models estimated above 64 MiB stay on-device. Memory estimates are approximate. For large image models, try reducing batch size in Advanced mode or pooling before Flatten.
-
-Serve `vendor/`, `browser-data/`, `browser-trainer.js` and `training-worker.js` alongside the app. Run `python export_datasets.py` after changing datasets. The two image datasets use separate byte files and load in batches during training. To exercise the server path, set `window.NEUROLAB_BROWSER_TRAINING = false` before pressing Train.
+NeuroLab is a visual neural network builder for students. Training runs in the browser with TensorFlow.js and can fall back to PyTorch on the server. Run `python export_datasets.py` when the datasets change and serve `browser-data/` and `vendor/` alongside the app.
 
 ## Run locally
 
@@ -90,13 +82,17 @@ Signed-in projects live in Cloud Firestore. Open the profile menu to access **My
 
 From the project root, run `node --test tests/test-accounts.cjs tests/test-images.cjs tests/test-profiles.cjs` and `python -m unittest discover -s tests` with the project environment active. The Python tests also need `httpx` for FastAPI’s test client. These tests require no credentials and do not verify deployed rules.
 
+### Usernames
+
+Choose **Account settings → Change username** and confirm your password. A rename changes the login and all public credits. The previous username remains reserved to the same account.
+
 ### Community projects
 
 Choose **Publish** in the workspace or **My projects** to share a snapshot. Visitors can open the public link, inspect the blocks, train and test. Signed-in members can choose **Remix** to save a private copy. To share later edits or remove a listing, choose **Published**. Existing remixes remain independent.
 
-The server reads the signed-in owner's saved project and writes a separate snapshot, gallery page and owner index in the private Firestore collection `communityProjects`. Keep direct client access to this collection disabled. The public API exposes project titles and block layouts. It leaves account names, contact information and chat history out. Remind students to keep identifying details out of titles.
+The server reads the signed-in owner's saved project and writes a separate snapshot, gallery page and owner index in the private Firestore collection `communityProjects`. Keep direct client access to this collection disabled. The public API exposes creator usernames, project titles and block layouts. It leaves account names, contact information and chat history out. Remind students to keep identifying details out of titles.
 
-For local chat, configure `ANTHROPIC_API_KEY` in the server environment or the ignored local `.env` file. Use the FastAPI launcher so private files stay outside the static routes. Render uses its environment settings. If the AI service is unavailable, the workspace offers built-in hints.
+For local chat, set `ANTHROPIC_API_KEY` in the environment before starting the server.
 
 ### Before publishing
 

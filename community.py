@@ -80,6 +80,21 @@ class Page(BaseModel):
     after: str = Field(default='', pattern=r'^(?:[a-f0-9]{64})?$')
 
 
+def credited(items):
+    # Resolve current usernames in one read. Never send private lookup keys.
+    db = firestore.client(registry.app)
+    keys = {item['creator'] for item in items if item.get('creator')}
+    refs = [db.collection('creatorNames').document(key) for key in keys]
+    names = {doc.id: doc.get('username') for doc in db.get_all(refs, timeout=8) if doc.exists} if refs else {}
+    result = []
+    for item in items:
+        public = dict(item)
+        key = public.pop('creator', None)
+        public['username'] = names.get(key, public.get('username'))
+        result.append(public)
+    return result
+
+
 @router.post('/list')
 @registry.cloud_operation
 def gallery(page: Page):
@@ -93,7 +108,7 @@ def gallery(page: Page):
         data = docs.document(cursor).get(timeout=8).to_dict() or {}
         cursor = data.get('next', '')
         if data.get('items'):
-            return dict(items=data['items'], next=cursor)
+            return dict(items=credited(data['items']), next=cursor)
     return dict(items=[], next=cursor or '')
 
 
@@ -107,7 +122,8 @@ def open_public(link: Link):
     data = collection().document(link.id).get(timeout=8).to_dict() or {}
     if 'snapshot' not in data:
         raise HTTPException(404, 'This project is no longer published.')
-    return json.loads(data['snapshot'])
+    project = json.loads(data['snapshot'])
+    return credited([project])[0]
 
 
 def owner_index(owner):
@@ -118,7 +134,15 @@ def owner_index(owner):
 @registry.cloud_operation
 def mine(session: profiles.Session):
     user = profiles.current_user(session)
-    return owner_index(user.uid).get(timeout=8).to_dict() or {}
+    owned = owner_index(user.uid).get(timeout=8).to_dict() or {}
+    if not owned:
+        return {}
+    # A public snapshot can be removed independently of a user's private copy.
+    db = firestore.client(registry.app)
+    refs = [collection().document(key) for key in owned.values()]
+    live = {doc.id for doc in db.get_all(refs, field_paths=['page'], timeout=8)
+            if (doc.to_dict() or {}).get('page')}
+    return {source: key for source, key in owned.items() if key in live}
 
 
 class Publication(profiles.Session):
@@ -127,7 +151,8 @@ class Publication(profiles.Session):
 
 
 @firestore.transactional
-def change_publication(tx, db, owner, source, action):
+def change_publication(tx, db, user, source, action):
+    owner = user.uid
     # Only the authenticated user's private document can supply the blocks.
     key = hashlib.sha256(f'{owner}/{source}'.encode()).hexdigest()
     docs = collection()
@@ -143,7 +168,8 @@ def change_publication(tx, db, owner, source, action):
     if action == 'unpublish':
         if source in mine:
             mine.pop(source)
-            tx.set(page_ref, dict(page, items=items))
+            if prior.get('page'):
+                tx.set(page_ref, dict(page, items=items))
             tx.set(index, mine)
             tx.set(target, {})  # replace all snapshot fields, including the title
         return {'id': None}
@@ -152,13 +178,16 @@ def change_publication(tx, db, owner, source, action):
     if not private.exists:
         raise HTTPException(404, 'Save this project to your account first.')
     project = snapshot(json.loads(private.get('project')))
+    username, _ = registry.verified_handle(db, user, tx)
+    credit = dict(creator=registry.creator_ref(db, owner).id, username=username)
+    project.update(credit)
     if not page_id or len(items) >= 12:
         page = {'next': page_id or ''}
         page_id = secrets.token_hex(32)
         page_ref = docs.document(page_id)
         tx.set(latest, {'head': page_id})
         items = []
-    items.insert(0, dict(id=key, title=project['title'], task=project['task'],
+    items.insert(0, dict(id=key, title=project['title'], task=project['task'], **credit,
                          count=sum(len(s['blocks']) for s in project['stacks'])))
     mine[source] = key
     tx.set(page_ref, dict(page, items=items))
@@ -170,6 +199,6 @@ def change_publication(tx, db, owner, source, action):
 @router.post('/manage')
 @registry.cloud_operation
 def manage(request: Publication):
-    owner = profiles.current_user(request).uid
+    user = profiles.current_user(request)
     db = firestore.client(registry.app)
-    return change_publication(db.transaction(), db, owner, request.source, request.action)
+    return change_publication(db.transaction(), db, user, request.source, request.action)

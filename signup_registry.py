@@ -60,9 +60,10 @@ def refs(email, username=None):
 
 
 @cloud_operation
-def username_owner(username):
+def username_owner(username, *, login=False):
     _, _, name = refs('', username)
-    return (name.get(timeout=8).to_dict() or {}).get('uid')
+    row = name.get(timeout=8).to_dict() or {}
+    return None if login and row.get('retired') else row.get('uid')
 
 
 def child_identifier(uid):
@@ -178,7 +179,7 @@ def first_login(email, password, uid):
 @cloud_operation
 def login_address(username, password):
     """Resolve a name privately. Never disclose an address before verifying its password."""
-    uid = username_owner(username)
+    uid = username_owner(username, login=True)
     if not uid:
         return None
     try:
@@ -227,3 +228,36 @@ def reserve_existing():
 
 if __name__ == '__main__':
     reserve_existing()
+
+def creator_ref(db, uid):
+    return db.collection('creatorNames').document(hashlib.sha256(uid.encode()).hexdigest())
+
+
+def verified_handle(db, user, tx):
+    """Use the private reservation, never an unverified client profile name."""
+    ref = creator_ref(db, user.uid)
+    saved = ref.get(transaction=tx).to_dict() or {}
+    handle = saved.get('username') or user.display_name
+    if not NAME.fullmatch(handle or ''):
+        raise HTTPException(409, 'Choose a username in Account settings first.')
+    current = db.collection('usernames').document(handle.lower())
+    row = current.get(transaction=tx).to_dict() or {}
+    if row.get('uid') != user.uid or row.get('retired'):
+        raise HTTPException(409, 'Could not verify your current username.')
+    return handle, current
+
+
+@firestore.transactional
+def rename_handle(tx, db, user, requested):
+    if not NAME.fullmatch(requested):
+        raise HTTPException(400, 'Use 3 to 20 letters, numbers or underscores.')
+    old, current = verified_handle(db, user, tx)
+    target = db.collection('usernames').document(requested.lower())
+    row = target.get(transaction=tx).to_dict() or {}
+    if row and row.get('uid') != user.uid:
+        raise HTTPException(409, TAKEN)
+    if old.lower() != requested.lower():
+        # Retire the login without letting another person take its identity.
+        tx.set(current, dict(uid=user.uid, username=old, retired=True))
+    tx.set(target, dict(uid=user.uid, username=requested))
+    tx.set(creator_ref(db, user.uid), dict(username=requested))

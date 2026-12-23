@@ -11,7 +11,7 @@ import time
 from email.message import EmailMessage
 from threading import RLock
 import secrets
-from fastapi import BackgroundTasks, Request
+from fastapi import Request
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -38,8 +38,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr, StrictInt
 
 import chat
+import community
 
 app = FastAPI(title='NeuroLab')
+app.include_router(community.router)
 app.include_router(chat.router)   # POST /chat, the study helper
 lookup_app = registry.app
 PAGES_ORIGIN = 'https://amyhi10789.github.io'
@@ -250,7 +252,7 @@ def mail_configured():
         os.environ.get('BREVO_API_KEY') or all(os.environ.get(key) for key in MAIL_KEYS)))
 
 
-def send_mail(address, subject, body):
+def send_mail(address, subject, body, *, html_body=None):
     if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     if os.environ.get('BREVO_API_KEY'):
@@ -259,7 +261,8 @@ def send_mail(address, subject, body):
                 'https://api.brevo.com/v3/smtp/email',
                 headers={'api-key': os.environ['BREVO_API_KEY']},
                 json={'sender': {'email': os.environ['NEUROLAB_MAIL_FROM'], 'name': 'NeuroLab'},
-                      'to': [{'email': address}], 'subject': subject, 'textContent': body},
+                      'to': [{'email': address}], 'subject': subject, 'textContent': body,
+                      **({'htmlContent': html_body} if html_body else {})},
                 timeout=12, allow_redirects=False)
             if response.status_code == 201:
                 return
@@ -273,6 +276,8 @@ def send_mail(address, subject, body):
         message['To'] = address
         message['Subject'] = subject
         message.set_content(body)
+        if html_body:
+            message.add_alternative(html_body, subtype='html')
         with smtplib.SMTP_SSL(host, 465, timeout=12, context=ssl.create_default_context()) as mail:
             mail.login(user, password)
             mail.send_message(message)
@@ -315,6 +320,26 @@ class Login(UsernameRequest):
 
 class Signup(Login, profiles.Details):
     email: str
+
+
+class EmailSignup(Signup):
+    requestId: Optional[uuid.UUID] = None
+    draft: Optional[str] = None
+
+    def project(self):
+        if self.draft is None:
+            return None
+        if len(self.draft.encode('utf-8')) > 900000:
+            raise HTTPException(400, 'This project is too large to save. Remove some blocks and try again.')
+        try:
+            project = json.loads(self.draft)
+            if (isinstance(project, dict) and isinstance(project.get('id'), str)
+                    and TRAIN_ID.fullmatch(project['id']) and isinstance(project.get('stacks'), list)
+                    and project.get('task') in ('classification', 'regression', 'image')):
+                return project['id'], self.draft
+        except (ValueError, RecursionError):
+            pass
+        raise HTTPException(400, 'Could not read your project. Return to the workspace and try again.')
 
 
 class Confirmation(BaseModel):
@@ -398,11 +423,19 @@ def prune_confirmations():
 
 
 @app.post('/signup/send-link')
-def send_confirmation(data: Signup, request: Request):
+def send_confirmation(data: EmailSignup, request: Request):
     details = data.cleaned()
     if profiles.age(data.birthday) < 13:
         raise HTTPException(400, 'Check your birthday. Children under 13 need parent permission.')
     validate_credentials(data)
+    draft = data.project()
+    if data.requestId:
+        with mail_lock:
+            prune_confirmations()
+            for item in confirmations.values():
+                if (item.get('requestId') == data.requestId and item['username'] == data.username
+                        and item['email'] == data.email.strip()):
+                    return {'sent': True}
     origin = site_origin(request)
     prepare_delivery(data, request)
     token = secrets.token_urlsafe(32)
@@ -417,6 +450,7 @@ def send_confirmation(data: Signup, request: Request):
             if item['email'].casefold() == data.email.casefold():
                 del confirmations[key]
         confirmations[token] = dict(email=data.email, username=data.username, verifier=verifier, details=details,
+                                    draft=draft, requestId=data.requestId,
                                     expires=time.monotonic()+LINK_LIFETIME, tries=5)
     return {'sent': True}
 
@@ -444,7 +478,8 @@ def confirm_account(data: Confirmation, request: Request):
                     raise HTTPException(410, 'Too many tries. Sign up again for a new link.') from None
             raise HTTPException(400, 'Enter the password you chose when you signed up.') from None
         check_pending(record['username'], record['email'])
-        registry.register(record['email'], record['username'], password, record['details'])
+        extra = {'draft': record['draft']} if record.get('draft') else {}
+        registry.register(record['email'], record['username'], password, record['details'], **extra)
         with mail_lock:
             confirmations.pop(data.token, None)
         return {'email': record['email']}
@@ -578,6 +613,12 @@ def account_profile(data: profiles.Session):
     return profiles.get_profile(data)
 
 
+@app.post('/signup/rename')
+def rename_username(data: profiles.Rename, request: Request):
+    limit_attempts(request)
+    return profiles.rename(data)
+
+
 @app.post('/signup/edit')
 def edit_profile(data: profiles.Edit, request: Request):
     limit_attempts(request)
@@ -585,14 +626,15 @@ def edit_profile(data: profiles.Edit, request: Request):
 
 
 @app.post('/signup/recover')
-def reset_request(data: profiles.Recovery, request: Request, background: BackgroundTasks):
+def reset_request(data: profiles.Recovery, request: Request):
     address = data.email.strip()
     validate_address(address)
     limit_attempts(request)
     if not mail_configured():
         raise HTTPException(503, 'Email delivery is not set up yet.')
     limit_delivery(address)
-    background.add_task(profiles.deliver_resets, address, site_origin(request), send_mail)
+    # Wait for the mail provider so a rejected request can be retried.
+    profiles.deliver_resets(address, site_origin(request), send_mail)
     return {'requested': True}
 
 
@@ -604,13 +646,15 @@ def account_action(data: profiles.Action, request: Request):
 
 # Only publish UI assets, not the local checkout, data or Python environment.
 ROOT = Path(__file__).resolve().parent
+app.mount('/browser-data', StaticFiles(directory=ROOT / 'browser-data'), name='browser-data')
+app.mount('/vendor', StaticFiles(directory=ROOT / 'vendor'), name='vendor')
 app.mount('/fonts', StaticFiles(directory=ROOT / 'fonts'), name='fonts')
 
 
 @app.get('/')
 @app.get('/{asset}')
 def frontend(asset: str = 'index.html'):
-    if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js', 'chat.js',
+    if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js', 'browser-trainer.js', 'chat.js',
                      'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'profile.js', 'firebase-config.js'}:
         raise HTTPException(404)
     return FileResponse(ROOT / asset)

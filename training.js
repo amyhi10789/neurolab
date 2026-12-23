@@ -224,10 +224,6 @@ function controlHTML(settings, menu = '') {
         <span>Games per round <button type="button" class="help setting-help" data-explain="episodes" aria-label="Explain games per round">?</button></span>
         <input aria-label="Games per round" data-setting="episodes" type="number" min="1" max="200" step="1" required value="${escapeHTML(settings.episodes ?? NeuroRL.DEFAULT_EPISODES)}">
       </div>
-      ${settings.dataset === 'traps' ? `<div class="setting-field">
-        <span>Random traps <button type="button" class="help setting-help" data-explain="random_traps" aria-label="Explain random traps">?</button></span>
-        <input aria-label="Random traps" data-setting="random_traps" type="checkbox" ${settings.random_traps ? 'checked' : ''}>
-      </div>` : ''}
       ${palette || state.mode !== 'advanced' ? '' : `<div class="setting-field">
         <span>Discount <button type="button" class="help setting-help" data-explain="discount" aria-label="Explain discount">?</button></span>
         <input aria-label="Discount" data-setting="discount" type="number" min="0" max="1" step="any" required value="${escapeHTML(settings.discount ?? NeuroRL.DEFAULT_DISCOUNT)}">
@@ -245,9 +241,6 @@ function bindTraining() {
   function explainSetting(event) {
     const button = event.target.closest('.setting-help');
     if (!button) return;
-    if (button.dataset.explain === 'random_traps') {
-      return showHelp(button, 'Random traps', 'When this is on, the traps move to new squares every time you press Train. A robot trained on one layout does not know the next one, so you have to train again.<p>The network only sees its row and column, so it has to learn the whole map. Use more hidden layers and more rounds if it struggles.</p>');
-    }
     if (button.dataset.explain === 'episodes') {
       return showHelp(button, 'Games per round', 'In each round the robot plays this many games with its current network, then learns from how they went.<p>More games give the network a clearer picture of what works, but each round takes longer. Try 10, then 40.</p>');
     }
@@ -391,7 +384,7 @@ function browserTrainable() {
 // Models are checked right here when the browser can train them; anything else is checked by the backend.
 async function checkShapes(signal) {
   if (state.task === 'rl') {
-    // The robot's network always sees 25 squares and scores 4 moves. Nothing is downloaded to check that.
+    // Each environment has a fixed number of inputs and outputs. Nothing is downloaded to check that.
     if (!browserTrainable()) return {ok: false, message: 'Reinforcement learning trains in your browser, but TensorFlow.js did not load. Check your connection and reload the page.'};
     return NeuroRL.checkShapes(modelJSON());
   }

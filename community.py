@@ -15,7 +15,7 @@ import signup_registry as registry
 router = APIRouter(prefix='/community')
 DATASETS = {'classification': ('iris', 'penguins', 'titanic'),
             'regression': ('housing', 'students', 'pizza'), 'image': ('mnist', 'catsdogs'),
-            'rl': ('gridworld', 'traps')}
+            'rl': ('gridworld', 'traps', 'tictactoe')}
 BLOCKS = set('train control linear identity flatten unflatten conv2d convtranspose2d relu leakyrelu '
              'sigmoid tanh softmax gelu elu maxpool2d avgpool2d adaptiveavgpool2d batchnorm1d '
              'batchnorm2d layernorm dropout dropout2d'.split())
@@ -61,8 +61,7 @@ def snapshot(project):
                     optimizer = raw.get('optimizer', 'Adam')
                     if dataset and dataset not in DATASETS[task] or optimizer not in ('Adam', 'AdamW', 'SGD', 'RMSprop'):
                         raise ValueError()
-                    block.update(dataset=dataset or None, optimizer=optimizer, nesterov=bool(raw.get('nesterov')),
-                                 random_traps=bool(raw.get('random_traps')))
+                    block.update(dataset=dataset or None, optimizer=optimizer, nesterov=bool(raw.get('nesterov')))
                 blocks.append(block)
             if blocks:
                 stacks.append(dict(x=number(stack['x']), y=number(stack['y']), blocks=blocks))

@@ -180,7 +180,7 @@ const NeuroRL = (() => {
     });
   }
 
-  const greedy = row => row.indexOf(Math.max(...row));
+  const greedy = row => Math.max(0, row.indexOf(Math.max(...row)));
   const sampler = random => row => {
     let pick = random(), action = 0;
     while (action < row.length - 1 && pick >= row[action]) pick -= row[action++];
@@ -417,7 +417,7 @@ const NeuroRL = (() => {
           <button type="button" class="rl-replay" id="rlPlay">🎮 Play against it</button>
           <label class="rl-toggle"><input type="checkbox" id="rlArrows" ${showing ? 'checked' : ''}> Show what the robot likes</label>
         </div>
-        <p class="rl-legend">The robot is X. With the box checked, each % is how much the robot likes playing on that square.</p>
+        <p class="rl-legend">The robot is X. Watching, it plays a computer player; “Play against it” puts you, as O, against the robot itself. With the box checked, each % is how much the robot likes playing on that square.</p>
       </div>`;
       $('#rlPlay').addEventListener('click', startPlay);
     } else {
@@ -517,8 +517,9 @@ const NeuroRL = (() => {
     if (!current) return;
     walkId++;
     const game = tttGame(current.env, Math.random);
-    playing = {game, log: [...game.log]};
-    if (!game.log.length) robotReply();        // the robot goes first when the computer did not
+    game.board.fill(0); game.log = [];                       // an empty board: you are O, the robot is X
+    playing = {game, log: []};
+    if (Math.random() < 0.5) robotReply();                   // sometimes the robot goes first, sometimes you do
     paintPlay();
   }
 
@@ -543,8 +544,8 @@ const NeuroRL = (() => {
     const result = playing.result ?? '';
     holder.innerHTML = boardSVG(playing.log, null, !result);
     status.dataset.outcome = result === 'win' ? 'trap' : result === 'loss' ? 'goal' : '';
-    status.textContent = result ? ({win: 'The robot won. Press “Play against it” to try again.', loss: 'You won! Press “Play against it” to play again.', draw: 'It’s a draw. Press “Play against it” to play again.'})[result]
-      : 'Your turn. Click a square to play O.';
+    status.textContent = result ? ({win: 'The robot beat you. Press “Play against it” to try again.', loss: 'You beat the robot! Press “Play against it” to play again.', draw: 'It’s a draw. Press “Play against it” to play again.'})[result]
+      : 'You are O and the robot is X. Click a square to play.';
     holder.querySelectorAll('.ttt-click').forEach(tile => {
       const cell = Number(tile.dataset.cell);
       if (playing.game.board[cell]) { tile.classList.remove('ttt-click'); return; }

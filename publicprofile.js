@@ -95,6 +95,14 @@ dialog.pp-dialog:focus { outline: none }
 .pp-edit-top .pp-avatar { --s: 84px; border: 3px solid #fff; box-shadow: 0 0 0 2px #d9cdf3 }
 .pp-form textarea { width: 100%; min-height: 76px; padding: 10px 12px; border: 1.5px solid var(--line, #e2dcef); border-radius: 14px; font: inherit; font-size: 14px; resize: vertical; box-sizing: border-box }
 .pp-form textarea:focus { outline: 3px solid #bda4ee; outline-offset: 1px; border-color: var(--violet, #7250ae) }
+.pp-crop { width: min(340px, 94vw) }
+.pp-crop-box { position: relative; width: 260px; height: 260px; margin: 14px auto 0; overflow: hidden; border-radius: 16px; background: #2b2733; touch-action: none; cursor: grab; user-select: none }
+.pp-crop-box:active { cursor: grabbing }
+.pp-crop-box:focus-visible { outline: 3px solid #bda4ee; outline-offset: 2px }
+.pp-crop-box img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; -webkit-user-drag: none }
+.pp-crop-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200px #2b273399, inset 0 0 0 2px #fff; pointer-events: none }
+.pp-crop-zoom { display: flex; gap: 10px; align-items: center; margin-top: 14px; font-size: 13px; font-weight: 800 }
+.pp-crop-zoom input { flex: 1; accent-color: var(--violet, #7250ae) }
 .pp-hint { margin: 5px 0 0; color: var(--muted, #7d7490); font-size: 12px; line-height: 1.4 }
 .pp-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; font-weight: 800; line-height: 1.35 }
 .pp-check input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--violet, #7250ae) }
@@ -223,15 +231,23 @@ dialog.pp-page:focus { outline: none }
   let viewRequest = 0, shown = '';
   const me = {user: null, name: '', profile: null};
 
-  // Back leaves the page the way the browser's Back button does. Nothing in the address changes.
+  // A profile has its own address: https://your-site/username. Back leaves the page the way the browser's Back button does.
+  const BASE = location.pathname.replace(/[^/]*$/, '');
+  const profilePath = name => BASE + encodeURIComponent(name);
   let closing = false;
   function closeProfile() {
-    if (history.state?.ppProfile) {
+    if (history.state?.ppDirect) {          // the page was opened straight from a /username link, so there is nothing to go back to
+      history.replaceState({}, '', BASE);
+      view.close();
+    } else if (history.state?.ppProfile) {
       closing = true;                       // the step back below must close the page, whatever entry it lands on
       setTimeout(() => { closing = false; }, 1000);
       history.back();
     } else view.close();
   }
+  view.addEventListener('close', () => {
+    if (location.pathname !== BASE && !history.state?.ppProfile) history.replaceState(history.state, '', BASE + location.hash);
+  });
   view.querySelector('.pp-back').onclick = closeProfile;
   view.addEventListener('cancel', event => { event.preventDefault(); closeProfile(); });
   window.addEventListener('popstate', () => {
@@ -357,8 +373,8 @@ dialog.pp-page:focus { outline: none }
     if (!fromHistory) {
       // One history entry per visit, so Back returns to where you were. Searching again from here replaces it.
       const state = {...(history.state || {}), ppProfile: username};
-      if (view.open && history.state?.ppProfile) history.replaceState(state, '');
-      else history.pushState(state, '');
+      if (view.open && history.state?.ppProfile) history.replaceState(state, '', profilePath(username));
+      else history.pushState(state, '', profilePath(username));
     }
     const load = async () => {
       showMessage('Loading profile…');
@@ -617,28 +633,102 @@ dialog.pp-page:focus { outline: none }
   let editor = null;
   const draft = {avatar: 'coach', photo: '', saved: false};
 
-  function shrinkPhoto(file) {
+  function loadPhoto(file) {
     return new Promise((resolve, reject) => {
       if (!/^image\//.test(file.type)) return reject(new Error('Please choose a picture file.'));
       if (file.size > 20 * 1024 * 1024) return reject(new Error('That picture is too big. Try a smaller one.'));
       const url = URL.createObjectURL(file);
       const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 128;
-        const ctx = canvas.getContext('2d');
-        const side = Math.min(img.naturalWidth, img.naturalHeight);
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, 128, 128);
-        ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128);
-        URL.revokeObjectURL(url);
-        let quality = 0.85, data;
-        do { data = canvas.toDataURL('image/jpeg', quality); quality -= 0.1; } while (data.length > 23000 && quality > 0.2);
-        data.length > 23000 ? reject(new Error('That picture is too detailed. Try another one.')) : resolve(data);
-      };
+      img.onload = () => resolve({img, url});
       img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('We couldn’t open that picture. Try a JPG or PNG.')); };
       img.src = url;
     });
+  }
+
+  // Draws the chosen square of the picture into a small JPEG that fits in a profile.
+  function encodePhoto(img, sx, sy, side) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, 128, 128);
+    let quality = 0.85, data;
+    do { data = canvas.toDataURL('image/jpeg', quality); quality -= 0.1; } while (data.length > 23000 && quality > 0.2);
+    if (data.length > 23000) throw new Error('That picture is too detailed. Try another one.');
+    return data;
+  }
+
+  // Lets the student drag and zoom the picture to choose which part is shown. Resolves to a data URL, or null if cancelled.
+  function cropPhoto(img) {
+    return new Promise(resolve => {
+      const V = 260, w = img.naturalWidth, h = img.naturalHeight;
+      const base = V / Math.min(w, h);                // zoom 1 = the picture just covers the square
+      let zoom = 1, x = (V - w * base) / 2, y = (V - h * base) / 2, done = false;
+      const dialog = makeDialog('ppCrop', 'Choose which part of your picture is shown');
+      dialog.classList.add('pp-crop');
+      dialog.innerHTML = `<h2>Crop your picture</h2>
+        <p class="pp-muted" style="margin:4px 0 0;font-size:13px">Drag the picture. The circle is what people see.</p>
+        <div class="pp-crop-box" tabindex="0" role="group" aria-label="Picture crop. Drag, or use the arrow keys, to move it. Plus and minus zoom."><img alt=""><span class="pp-crop-ring"></span></div>
+        <label class="pp-crop-zoom">Zoom <input type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom"></label>
+        <p class="pp-error" role="alert" hidden></p>
+        <div class="pp-actions"><button type="button" class="pp-secondary" data-act="cancel">Cancel</button>
+          <button type="button" class="pp-primary" data-act="use">Use this crop</button></div>`;
+      const box = dialog.querySelector('.pp-crop-box'), pic = box.querySelector('img'), range = dialog.querySelector('input'), err = dialog.querySelector('.pp-error');
+      pic.src = img.src;
+      const place = () => {
+        const scale = base * zoom;
+        x = Math.min(0, Math.max(V - w * scale, x));
+        y = Math.min(0, Math.max(V - h * scale, y));
+        pic.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+      };
+      const setZoom = next => {                       // zoom around the middle of the square
+        next = Math.min(4, Math.max(1, next));
+        const ratio = next / zoom, cx = V / 2, cy = V / 2;
+        x = cx - (cx - x) * ratio; y = cy - (cy - y) * ratio;
+        zoom = next; range.value = next; place();
+      };
+      pic.style.width = w + 'px'; pic.style.height = h + 'px';
+      place();
+      let drag = null;
+      box.addEventListener('pointerdown', event => { drag = {id: event.pointerId, px: event.clientX, py: event.clientY, x, y}; box.setPointerCapture(event.pointerId); });
+      box.addEventListener('pointermove', event => {
+        if (!drag || drag.id !== event.pointerId) return;
+        x = drag.x + event.clientX - drag.px; y = drag.y + event.clientY - drag.py; place();
+      });
+      const stop = event => { if (drag?.id === event.pointerId) drag = null; };
+      box.addEventListener('pointerup', stop); box.addEventListener('pointercancel', stop);
+      box.addEventListener('wheel', event => { event.preventDefault(); setZoom(zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08)); }, {passive: false});
+      box.addEventListener('keydown', event => {
+        const step = {ArrowLeft: [12, 0], ArrowRight: [-12, 0], ArrowUp: [0, 12], ArrowDown: [0, -12]}[event.key];
+        if (step) { event.preventDefault(); x += step[0]; y += step[1]; place(); }
+        else if (event.key === '+' || event.key === '=') { event.preventDefault(); setZoom(zoom + 0.15); }
+        else if (event.key === '-') { event.preventDefault(); setZoom(zoom - 0.15); }
+      });
+      range.addEventListener('input', () => setZoom(Number(range.value)));
+      const finish = value => {
+        if (done) return;
+        done = true;
+        dialog.close();
+        dialog.remove();
+        resolve(value);
+      };
+      dialog.addEventListener('close', () => finish(null));
+      dialog.querySelector('[data-act="cancel"]').onclick = () => finish(null);
+      dialog.querySelector('[data-act="use"]').onclick = () => {
+        const scale = base * zoom;
+        try { finish(encodePhoto(img, -x / scale, -y / scale, V / scale)); }
+        catch (e) { err.textContent = e.message; err.hidden = false; }
+      };
+      dialog.showModal();
+      box.focus();
+    });
+  }
+
+  // Returns a cropped photo, or null when the student cancels.
+  async function choosePhoto(file) {
+    const {img, url} = await loadPhoto(file);
+    try { return await cropPhoto(img); } finally { URL.revokeObjectURL(url); }
   }
 
   function buildEditor() {
@@ -658,7 +748,7 @@ dialog.pp-page:focus { outline: none }
         </fieldset>
         <label class="pp-field"><span>Bio</span>
           <textarea id="ppBio" maxlength="${BIO_LIMIT}" rows="3" placeholder="What do you like to build?"></textarea>
-          <p class="pp-hint"><span id="ppCount">0</span>/${BIO_LIMIT}.</p>
+          <p class="pp-hint"><span id="ppCount">0</span>/${BIO_LIMIT}. Leave out your real name, school, address, email and phone number.</p>
         </label>
         <label class="pp-check"><input type="checkbox" id="ppVisible" checked>
           <span>Let people find my profile when they search for my username</span></label>
@@ -687,8 +777,8 @@ dialog.pp-page:focus { outline: none }
       event.target.value = '';
       if (!file) return;
       try {
-        draft.photo = await shrinkPhoto(file);
-        draft.avatar = 'photo';
+        const photo = await choosePhoto(file);
+        if (photo) { draft.photo = photo; draft.avatar = 'photo'; }
         showError('');
       } catch (err) { showError(err.message); }
       paintEditor();
@@ -805,7 +895,17 @@ dialog.pp-page:focus { outline: none }
   }, true);
 
   // A reload keeps the browser's history entry, so a profile that was open comes back.
-  setTimeout(() => { if (history.state?.ppProfile && !view.open) openProfile(history.state.ppProfile, true); }, 900);
+  // A link to /username (or ?u=username, which the 404 page sends) opens that profile. A reload keeps the history entry too.
+  setTimeout(() => {
+    if (view.open) return;
+    if (history.state?.ppProfile) return openProfile(history.state.ppProfile, true);
+    const rest = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : '';
+    const wanted = new URLSearchParams(location.search).get('u') || decodeURIComponent(rest);
+    if (/^[A-Za-z0-9_]{3,20}$/.test(wanted)) {
+      history.replaceState({ppProfile: wanted, ppDirect: true}, '', profilePath(wanted) + location.hash);
+      openProfile(wanted, true);
+    }
+  }, 900);
 
   window.neurolabProfiles = {open: openProfile, edit: openEditor};
 })();

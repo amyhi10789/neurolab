@@ -621,5 +621,7 @@ def frontend(asset: str = 'index.html'):
     if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js', 'chat.js',
                      'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'profile.js', 'firebase-config.js',
                      'browser-trainer.js', 'buddy.js', 'rl.js', 'publicprofile.js', 'privacy.html', 'terms.html', 'guidelines.html', 'legal.css'}:
+        if re.fullmatch(r'[A-Za-z0-9_]{3,20}', asset):
+            return FileResponse(ROOT / 'index.html')       # a profile link like /username: the page opens that profile
         raise HTTPException(404)
     return FileResponse(ROOT / asset)

@@ -92,7 +92,7 @@ Choose **Publish** in the workspace or **My projects** to share a snapshot. Visi
 
 The server reads the signed-in owner's saved project and writes a separate snapshot, gallery page and owner index in the private Firestore collection `communityProjects`. Keep direct client access to this collection disabled. The public API exposes creator usernames, project titles and block layouts. It leaves account names, contact information and chat history out. Remind students to keep identifying details out of titles.
 
-For local chat, set `ANTHROPIC_API_KEY` in the environment before starting the server.
+For local chat, set `OPENAI_API_KEY` in the environment before starting the server.
 
 ### Before publishing
 

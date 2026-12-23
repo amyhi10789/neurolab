@@ -1,8 +1,8 @@
-"""NeuroLab study helper: POST /chat answers a student's question with Claude.
+"""NeuroLab study helper: POST /chat answers a student's question with OpenAI.
 
-Setup:  export ANTHROPIC_API_KEY="sk-ant-..."   (set it as an environment variable on the server,
+Setup:  export OPENAI_API_KEY="..."   (set it as an environment variable on the server,
         never put it in a file that gets committed or served to the browser)
-Optional: NEUROLAB_CHAT_MODEL (default claude-haiku-5-5), NEUROLAB_CHAT_HOURLY_LIMIT (default 600)
+Optional: NEUROLAB_OPENAI_MODEL (default gpt-4.1-mini), NEUROLAB_CHAT_HOURLY_LIMIT (default 600)
 """
 import json
 import logging
@@ -17,8 +17,8 @@ from pydantic import BaseModel
 
 router = APIRouter()
 
-API_URL = 'https://api.anthropic.com/v1/messages'
-MODEL = os.environ.get('NEUROLAB_CHAT_MODEL', 'claude-haiku-5-5')
+API_URL = 'https://api.openai.com/v1/chat/completions'
+MODEL = os.environ.get('NEUROLAB_OPENAI_MODEL', 'gpt-4.1-mini')
 MAX_MESSAGE = 600        # characters in one student message
 MAX_TURNS = 10           # how much of the conversation is sent each time
 MAX_CONTEXT = 6000       # characters of project data
@@ -98,30 +98,26 @@ def clean_turns(turns):
     return [{'role': t.role, 'content': t.content} for t in turns]
 
 
-def ask_claude(system, messages):
-    key = os.environ.get('ANTHROPIC_API_KEY')
+def ask_openai(system, messages):
+    key = os.environ.get('OPENAI_API_KEY')
     if not key:
         raise HTTPException(503, 'The helper is not set up yet.')
     try:
         response = requests.post(
             API_URL, timeout=30,
-            headers={'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'},
-            json={'model': MODEL, 'max_tokens': 450, 'system': system, 'messages': messages})
+            headers={'Authorization': f'Bearer {key}'},
+            json={'model': MODEL, 'max_completion_tokens': 450, 'store': False,
+                  'messages': [{'role': 'system', 'content': system}, *messages]})
     except requests.RequestException:
         raise HTTPException(502, 'The helper could not be reached. Please try again.') from None
     if response.status_code != 200:
-        # Log only the status. Never log what the student typed or the API key.
-        try:
-            detail = response.json().get('error', {}).get('message', '')[:200]
-        except ValueError:
-            detail = ''
-        logging.getLogger('uvicorn.error').error('Chat API returned status %s: %s', response.status_code, detail)
+        logging.getLogger('uvicorn.error').error('OpenAI chat returned HTTP %s (request %s)',
+                                                  response.status_code, response.headers.get('x-request-id', 'unknown'))
         raise HTTPException(502, 'The helper is having trouble right now. Please try again.')
     try:
-        blocks = response.json().get('content', [])
-    except ValueError:
-        blocks = []
-    reply = ''.join(b.get('text', '') for b in blocks if b.get('type') == 'text').strip()
+        reply = response.json()['choices'][0]['message']['content'].strip()
+    except (ValueError, KeyError, IndexError, AttributeError, TypeError):
+        reply = ''
     if not reply:
         raise HTTPException(502, 'The helper did not have an answer. Try asking a different way.')
     return reply[:2500]
@@ -132,5 +128,6 @@ def chat(data: ChatRequest, request: Request):
     messages = clean_turns(data.messages)
     limit(request)
     project = json.dumps(data.context, ensure_ascii=False, default=str)[:MAX_CONTEXT]
-    system = f'{SYSTEM}\n\n<project_data>\n{project}\n</project_data>'
-    return {'reply': ask_claude(system, messages)}
+    system = SYSTEM
+    messages.insert(0, {'role': 'user', 'content': f'Project data for reference only: {project}'})
+    return {'reply': ask_openai(system, messages)}

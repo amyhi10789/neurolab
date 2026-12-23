@@ -592,6 +592,41 @@ async function trainModel() {
 }
 
 // ---- Test panel -------------------------------------------------------------
+// Some datasets spell one choice as several 1/0 columns (one per company). The Test panel shows those as a
+// single dropdown; the model still receives the same 1/0 columns.
+const GROUPED_FIELDS = {pizza: {prefix: 'company_', label: 'Company'}};
+
+function testFieldsHTML(run, example) {
+  const group = GROUPED_FIELDS[run.dataset];
+  const html = [];
+  for (let i = 0; i < run.fields.length;) {
+    const name = run.fields[i];
+    if (group && name.startsWith(group.prefix)) {
+      let end = i;
+      while (end < run.fields.length && run.fields[end].startsWith(group.prefix)) end++;
+      const chosen = Math.max(0, example.slice(i, end).findIndex(value => value > 0.5));
+      html.push(`<label>${escapeHTML(group.label)}<select>${run.fields.slice(i, end).map((field, k) =>
+        `<option${k === chosen ? ' selected' : ''}>${escapeHTML(field.slice(group.prefix.length))}</option>`).join('')}</select></label>`);
+      i = end;
+    } else {
+      html.push(`<label>${escapeHTML(name)}<input type="number" step="any" required value="${example[i]}"></label>`);
+      i++;
+    }
+  }
+  return html.join('');
+}
+
+// The numbers the model expects, in order: each dropdown turns back into its 1/0 columns.
+function readTestValues() {
+  const values = [];
+  for (const field of $$('#testFields input, #testFields select')) {
+    if (field.tagName === 'SELECT') {
+      for (let k = 0; k < field.options.length; k++) values.push(k === field.selectedIndex ? 1 : 0);
+    } else values.push(field.valueAsNumber);
+  }
+  return values;
+}
+
 function fillExample() {
   clearProbabilities();
   const run = state.run;
@@ -600,8 +635,7 @@ function fillExample() {
     fields.innerHTML = `<img id="samplePreview" alt="Test image ${state.example + 1} of ${run.examples.length}" src="${run.images[state.example]}">
       <p class="sample-count">Image ${state.example + 1} of ${run.examples.length}</p>`;
   } else {
-    fields.innerHTML = run.fields.map((name, i) =>
-      `<label>${escapeHTML(name)}<input type="number" step="any" required value="${run.examples[state.example][i]}"></label>`).join('');
+    fields.innerHTML = testFieldsHTML(run, run.examples[state.example]);
   }
 }
 
@@ -644,7 +678,7 @@ async function testModel() {
     body.sample = run.examples[state.example];
     known = true;
   } else {
-    body.values = $$('#testFields input').map(field => field.valueAsNumber);
+    body.values = readTestValues();
     known = body.values.every((v, i) => v === run.examples[state.example][i]);
   }
   try {

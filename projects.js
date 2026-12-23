@@ -86,6 +86,12 @@ function saveProject() {
     return;
   }
   const project = currentProject();
+  if (!project.stacks.some(stack => stack.blocks.length)) {
+    // A project with no blocks isn't worth keeping, so it never reaches the account or My projects.
+    status.textContent = 'Add a block to save';
+    status.disabled = true;
+    return;
+  }
   projects.set(project.id, project);
   status.textContent = 'Saving…';
   writeProject('save', project).then(() => {

@@ -1,4 +1,4 @@
-// Numeric models train right in the student's browser (see browser-trainer.js). If that file or
+// Models train right in the student's browser (see browser-trainer.js). If that file or
 // its data can't be loaded, everything falls back to the training server, as before.
 (() => {
   const script = document.createElement('script');
@@ -290,18 +290,20 @@ async function postJSON(path, body, signal) {
   return response;
 }
 
-// Numeric tasks can train in the browser. Image tasks still use the server.
+// Every task can train in the browser. If something is missing, the server takes over.
 function browserTrainable() {
-  return state.task !== 'image' && window.NEUROLAB_BROWSER_TRAINING !== false && typeof BrowserTrainer !== 'undefined';
+  return window.NEUROLAB_BROWSER_TRAINING !== false && typeof BrowserTrainer !== 'undefined';
 }
 
 // Ask whether the layers fit the dataset. Nothing is trained or downloaded.
-// Numeric models are checked right here; anything else is checked by the backend.
+// Models are checked right here when the browser can train them; anything else is checked by the backend.
 async function checkShapes(signal) {
   if (browserTrainable()) {
     const dataset = findDataset(trainingSettings().dataset);
     try {
-      if (dataset) return BrowserTrainer.checkShapes(modelJSON(), dataset.inputs, dataset.outputs);
+      // One example is a list of numbers, or a picture: channels × height × width.
+      const shape = state.task === 'image' ? [dataset.inputs, dataset.size, dataset.size] : [dataset.inputs];
+      if (dataset) return BrowserTrainer.checkShapes(modelJSON(), shape, dataset.outputs);
     } catch (error) {
       if (!(error instanceof BrowserTrainer.BrowserUnavailable)) throw error;
     }
@@ -457,7 +459,7 @@ async function trainModel() {
     const check = await checkShapes(controller.signal);
     if (!check.ok) throw new BackendError(check.message);
 
-    // Numeric models train in this browser when their data and TensorFlow.js are available.
+    // Models train in this browser when their data and TensorFlow.js are available.
     let inBrowser = false;
     if (browserTrainable()) {
       $('#progressText').textContent = 'Getting ready…';
@@ -582,7 +584,7 @@ async function testModel() {
     known = body.values.every((v, i) => v === run.examples[state.example][i]);
   }
   try {
-    const result = run.browser ? BrowserTrainer.predict(body.values)
+    const result = run.browser ? (run.image ? BrowserTrainer.predictSample(body.sample) : BrowserTrainer.predict(body.values))
       : await (await postJSON('/predict', body)).json();
     if (state.run !== run) return;
     const answer = result.value !== undefined ? describeTarget(run, result.value)

@@ -41,21 +41,21 @@ const blockCatalog = {
     }
   },
   train: { name: 'when Train clicked', signature: 'when Train clicked', category: 'events', summary: 'Marks where training starts.', help: 'Snap your layers into one stack with this event at the top. Press "Train model" in the Training lab to run it.' },
-  linear: { name: 'nn.Linear', signature: 'nn.Linear(in_features, out_features)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer, a basic building block. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces. In Advanced mode you can turn <code>bias</code> off, which removes the extra learned number added to each output.', params: [{ key: 'in_features', label: 'in_features', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out_features', value: 16, type: 'number', min: 1 }, { key: 'bias', label: 'bias', value: true, type: 'checkbox', advanced: true }] },
+  linear: { name: 'nn.Linear', signature: 'nn.Linear(in_features, out_features)', category: 'basic', summary: 'Connects every input feature to every output feature.', help: 'A fully connected layer, a basic building block. <code>in_features</code> is the number of values coming in; <code>out_features</code> is how many learned values it produces. In Advanced mode you can turn <code>bias</code> off, which removes the extra learned number added to each output.', params: [{ key: 'in_features', label: 'in_features', value: 4, type: 'number', min: 1 }, { key: 'out_features', label: 'out_features', value: 16, type: 'number', min: 1 }, { key: 'bias', label: 'bias', value: true, type: 'checkbox', advanced: true } ] },
   identity: { name: 'nn.Identity', signature: 'nn.Identity()', category: 'basic', summary: 'Passes data through without changing it.', help: 'An Identity layer returns its input unchanged. It is useful as a placeholder while you experiment with different model shapes.', params: [] },
   flatten: { name: 'nn.Flatten', signature: 'nn.Flatten()', category: 'flatten', summary: 'Turns image grids into one long list.', help: 'Flatten keeps the batch dimension (the first one) and combines the other dimensions into a single feature vector. Often used before a Linear layer.', params: [] },
   unflatten: { name: 'nn.Unflatten', signature: 'nn.Unflatten(dim, size)', category: 'flatten', summary: 'Reshapes a feature list back into a grid.', help: 'Unflatten expands the dimension you choose with <code>dim</code>. Enter each new dimension in its own size box. For example, 16 × 4 × 4 turns 256 values into 16 grids with 4 rows and 4 columns each.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }, { key: 'unflattened_size', label: 'size', value: [16, 4, 4], type: 'dimensions' }] },
-  conv2d: { name: 'nn.Conv2d', signature: 'nn.Conv2d(in, out, kernel_size)', category: 'convolution', summary: 'Scans images to learn visual patterns.', help: 'A 2D convolution learns small filters that slide over an image. <code>in_channels</code> is usually 1 for grayscale or 3 for RGB. In Advanced mode you can also set <code>stride</code> (how far the filter jumps each step) and <code>padding</code> (zeros added around the edge).', params: [{ key: 'in_channels', label: 'in', value: 1, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 16, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel_size', value: 3, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: 1, type: 'number', min: 1, max: 8, advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true }, { key: 'bias', label: 'bias', value: true, type: 'checkbox', advanced: true }] },
-  convtranspose2d: { name: 'nn.ConvTranspose2d', signature: 'nn.ConvTranspose2d(in, out, kernel_size)', category: 'convolution', summary: 'Learns to grow a smaller grid into a larger one.', help: 'A transposed convolution increases spatial size with learned filters. It is common in image generators and decoders. In Advanced mode you can set <code>stride</code> (how much bigger the grid grows), <code>padding</code> and <code>bias</code>.', params: [{ key: 'in_channels', label: 'in', value: 16, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 8, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel_size', value: 3, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: 1, type: 'number', min: 1, max: 8, advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true }, { key: 'bias', label: 'bias', value: true, type: 'checkbox', advanced: true }] },
+  conv2d: { name: 'nn.Conv2d', signature: 'nn.Conv2d(in, out, kernel)', category: 'convolution', summary: 'Scans images to learn visual patterns.', help: 'A 2D convolution learns small filters that slide over an image. <code>in_channels</code> is usually 1 for grayscale or 3 for RGB. In Advanced mode you can also set <code>stride</code> (how far the filter jumps each step) and <code>padding</code> (zeros added around the edge).', params: [{ key: 'in_channels', label: 'in', value: 1, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 16, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: 1, type: 'number', min: 1, max: 8, advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true }, { key: 'bias', label: 'bias', value: true, type: 'checkbox', advanced: true } ] },
+  convtranspose2d: { name: 'nn.ConvTranspose2d', signature: 'nn.ConvTranspose2d(in, out, kernel)', category: 'convolution', summary: 'Learns to grow a smaller grid into a larger one.', help: 'A transposed convolution increases spatial size with learned filters. It is common in image generators and decoders. In Advanced mode you can set <code>stride</code> (how much bigger the grid grows), <code>padding</code> and <code>bias</code>.', params: [{ key: 'in_channels', label: 'in', value: 16, type: 'number', min: 1 }, { key: 'out_channels', label: 'out', value: 8, type: 'number', min: 1 }, { key: 'kernel_size', label: 'kernel', value: 3, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: 1, type: 'number', min: 1, max: 8, advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true }, { key: 'bias', label: 'bias', value: true, type: 'checkbox', advanced: true } ] },
   relu: { name: 'nn.ReLU', signature: 'nn.ReLU()', category: 'activation', summary: 'Keeps positive values and changes negatives to zero.', help: 'ReLU adds non-linearity by computing <code>max(0, x)</code>. It is fast and a strong default between learned layers.', params: [] },
-  leakyrelu: { name: 'nn.LeakyReLU', signature: 'nn.LeakyReLU(slope)', category: 'activation', summary: 'Like ReLU, but lets a small negative signal through.', help: 'Leaky ReLU leaves positive numbers unchanged and multiplies negative numbers by the slope. With a slope of 0.1, an input of −5 becomes −0.5. Set the slope to 0 to get the same result as ReLU.', params: [{ key: 'negative_slope', label: 'slope', value: 0.01, type: 'number', min: 0, step: 0.01 }] },
+  leakyrelu: { name: 'nn.LeakyReLU', signature: 'nn.LeakyReLU(slope)', category: 'activation', summary: 'Like ReLU, but lets a small negative signal through.', help: 'Leaky ReLU uses a small slope for negative values, which can keep neurons learning when ordinary ReLU would output zero.', params: [{ key: 'negative_slope', label: 'slope', value: 0.01, type: 'number', min: 0, step: 0.01, advanced: true }] },
   sigmoid: { name: 'nn.Sigmoid', signature: 'nn.Sigmoid()', category: 'activation', summary: 'Squashes each value between 0 and 1.', help: 'Sigmoid maps numbers to the 0–1 range. It is often used for a binary probability at the output of a classifier.', params: [] },
   tanh: { name: 'nn.Tanh', signature: 'nn.Tanh()', category: 'activation', summary: 'Squashes each value between −1 and 1.', help: 'Tanh is a smooth activation centered around zero. Its outputs are always between −1 and 1.', params: [] },
   softmax: { name: 'nn.Softmax', signature: 'nn.Softmax(dim)', category: 'activation', classificationOnly: true, summary: 'Softmax turns class scores into probabilities that add to 1.', help: 'Softmax converts a list of class scores into probabilities. <code>dim</code> tells PyTorch which dimension contains the classes.', params: [{ key: 'dim', label: 'dim', value: 1, type: 'number' }] },
-  gelu: { name: 'nn.GELU', signature: 'nn.GELU(approximate)', category: 'activation', summary: 'A smooth activation popular in modern networks.', help: 'GELU smoothly scales numbers based on their size. Choose <code>none</code> for the usual formula or <code>tanh</code> for a shortcut that gives nearly the same result.', params: [{ key: 'approximate', label: 'approximate', value: 'none', type: 'select', options: ['none', 'tanh'] }] },
-  elu: { name: 'nn.ELU', signature: 'nn.ELU(alpha)', category: 'activation', summary: 'Smoothly preserves a small negative signal.', help: 'ELU leaves positive numbers unchanged. For very negative inputs, the output gets close to minus <code>alpha</code>. With alpha set to 2, it approaches −2.', params: [{ key: 'alpha', label: 'alpha', value: 1, type: 'number', step: 0.1 }] },
-  maxpool2d: { name: 'nn.MaxPool2d', signature: 'nn.MaxPool2d(kernel)', category: 'pooling', summary: 'Shrinks an image by keeping each region’s largest value.', help: 'Max pooling reduces width and height while keeping the strongest feature in each window. This makes models smaller and more tolerant of shifts. In Advanced mode you can set <code>stride</code> (how far the window jumps; blank means the same as the kernel) and <code>padding</code>.', params: [{ key: 'kernel_size', label: 'kernel', value: 2, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: '', type: 'number', min: 1, max: 8, placeholder: 'auto', advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true }] },
-  avgpool2d: { name: 'nn.AvgPool2d', signature: 'nn.AvgPool2d(kernel)', category: 'pooling', summary: 'Shrinks an image by averaging small regions.', help: 'Average pooling replaces each small image region with its mean, reducing spatial size more gently than max pooling. In Advanced mode you can set <code>stride</code> (how far the window jumps; blank means the same as the kernel) and <code>padding</code>.', params: [{ key: 'kernel_size', label: 'kernel', value: 2, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: '', type: 'number', min: 1, max: 8, placeholder: 'auto', advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true }] },
+  gelu: { name: 'nn.GELU', signature: 'nn.GELU(approximate)', category: 'activation', summary: 'A smooth activation popular in modern networks.', help: 'GELU smoothly gates values based on their size. The optional approximation can trade a little precision for speed.', params: [{ key: 'approximate', label: 'approx', value: 'none', type: 'select', options: ['none', 'tanh'], advanced: true }] },
+  elu: { name: 'nn.ELU', signature: 'nn.ELU(alpha)', category: 'activation', summary: 'Smoothly preserves a small negative signal.', help: 'ELU keeps positive values unchanged and smoothly curves negative values. <code>alpha</code> controls the negative saturation.', params: [{ key: 'alpha', label: 'alpha', value: 1, type: 'number', step: 0.1, advanced: true }] },
+  maxpool2d: { name: 'nn.MaxPool2d', signature: 'nn.MaxPool2d(kernel)', category: 'pooling', summary: 'Shrinks an image by keeping each region’s largest value.', help: 'Max pooling reduces width and height while keeping the strongest feature in each window. This makes models smaller and more tolerant of shifts. In Advanced mode you can set <code>stride</code> (how far the window jumps; blank means the same as the kernel) and <code>padding</code>.', params: [{ key: 'kernel_size', label: 'kernel', value: 2, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: '', type: 'number', min: 1, max: 8, placeholder: 'auto', advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true } ] },
+  avgpool2d: { name: 'nn.AvgPool2d', signature: 'nn.AvgPool2d(kernel)', category: 'pooling', summary: 'Shrinks an image by averaging small regions.', help: 'Average pooling replaces each small image region with its mean, reducing spatial size more gently than max pooling. In Advanced mode you can set <code>stride</code> (how far the window jumps; blank means the same as the kernel) and <code>padding</code>.', params: [{ key: 'kernel_size', label: 'kernel', value: 2, type: 'number', min: 1 }, { key: 'stride', label: 'stride', value: '', type: 'number', min: 1, max: 8, placeholder: 'auto', advanced: true }, { key: 'padding', label: 'padding', value: 0, type: 'number', min: 0, max: 8, advanced: true } ] },
   adaptiveavgpool2d: { name: 'nn.AdaptiveAvgPool2d', signature: 'nn.AdaptiveAvgPool2d(size)', category: 'pooling', summary: 'Averages an image into an exact output size.', help: 'Enter the output height in the first box and width in the second. Adaptive average pooling averages regions of the image to produce that grid.', params: [{ key: 'output_size', label: 'size', value: [1, 1], type: 'dimensions', axes: ['height', 'width'] }] },
   batchnorm1d: { name: 'nn.BatchNorm1d', signature: 'nn.BatchNorm1d(features)', category: 'normalization', summary: 'Stabilizes batches of feature vectors.', help: 'BatchNorm1d normalizes each feature using statistics from the current mini-batch. <code>num_features</code> should match the feature count.', params: [{ key: 'num_features', label: 'features', value: 16, type: 'number', min: 1 }] },
   batchnorm2d: { name: 'nn.BatchNorm2d', signature: 'nn.BatchNorm2d(features)', category: 'normalization', imageOnly: true, summary: 'Stabilizes batches of image feature maps.', help: 'BatchNorm2d normalizes each image channel using mini-batch statistics. <code>num_features</code> should equal the number of channels.', params: [{ key: 'num_features', label: 'features', value: 16, type: 'number', min: 1 }] },
@@ -196,12 +196,8 @@ function backFromWorkspace() {
 }
 
 function selectTask(taskKey, saved = null) {
-  // Start the shared Render worker while the student builds. Train also
-  // initializes it if the server has gone to sleep or this request fails.
-  // Numeric models train in the browser, so only image tasks need the server awake.
-  if (API === 'https://neurolab-q5z3.onrender.com' && taskKey === 'image') {
-    fetch(API + '/prepare', { method: 'POST' }).catch(() => {});
-  }
+  // Models train in the student's browser, so the server is not woken up here any more.
+  // (If the browser can't train a model, Train contacts the server at that moment.)
   const task = tasks[taskKey];
   state.task = taskKey;
   state.mode = saved?.mode === 'advanced' ? 'advanced' : loadMode();
@@ -222,7 +218,7 @@ function selectTask(taskKey, saved = null) {
     dataset: null,
     learning_rate: saved?.training?.learning_rate ?? .001,
     epochs: saved?.training?.epochs ?? 20,
-    ...(taskKey === 'image' && { batch_size: saved?.training?.batch_size ?? DEFAULT_BATCH_SIZE }),
+    ...(taskKey === 'image' && {batch_size: saved?.training?.batch_size ?? DEFAULT_BATCH_SIZE}),
     optimizer: saved?.training?.optimizer || 'Adam'
   };
   $('#chartMetric').value = 'loss';
@@ -378,15 +374,8 @@ function modelBlockHTML(block, index, blocks) {
     const input = param.type === 'select'
       ? `<select data-param="${param.key}">${param.options.map(option => `<option ${option === current ? 'selected' : ''}>${option}</option>`).join('')}</select>`
       : param.type === 'checkbox'
-        ? `<input data-param="${param.key}" type="checkbox" ${current !== false ? 'checked' : ''}>`
-        : `<input data-param="${param.key}" type="${param.type}" value="${escapeHTML(current)}" ${param.placeholder ? `placeholder="${param.placeholder}"` : ''} ${param.min !== undefined ? `min="${param.min}"` : ''} ${param.max !== undefined ? `max="${param.max}"` : ''} ${param.step !== undefined ? `step="${param.step}"` : ''}>`;
-    if (param.key === 'kernel_size') {
-      return `<span class="parameter dimensions square-kernel" title="One number sets both the height and width">
-        <label class="parameter">kernel_size ${input}</label>
-        <span aria-hidden="true">×</span>
-        <input class="kernel-copy" type="number" disabled aria-label="Matching kernel width" value="${escapeHTML(current)}">
-      </span>`;
-    }
+      ? `<input data-param="${param.key}" type="checkbox" ${current !== false ? 'checked' : ''}>`
+      : `<input data-param="${param.key}" type="${param.type}" value="${escapeHTML(current)}" ${param.placeholder ? `placeholder="${param.placeholder}"` : ''} ${param.min !== undefined ? `min="${param.min}"` : ''} ${param.max !== undefined ? `max="${param.max}"` : ''} ${param.step !== undefined ? `step="${param.step}"` : ''}>`;
     return `<label class="parameter" title="${param.key}">${param.label} ${input}</label>`;
   }).join('');
   return `<div class="piece model-block" tabindex="0" data-block-id="${escapeHTML(block.id)}" style="--piece:${categoryMeta[item.category].color}">
@@ -435,13 +424,13 @@ function pythonValue(value) {
 
 // Use the same parameters and Simple/Advanced filtering as the training request.
 function pytorchCode() {
-  const { model, task, training, dataset } = modelJSON();
+  const {model, task, training, dataset} = modelJSON();
   const lines = ['import torch', 'from torch import nn', ''];
   const issue = trainingIssue();
   if (issue) lines.push('# Preview only. ' + issue, '');
   lines.push('model = nn.Sequential(');
   if (!model.length) lines.push('    # Add a layer to see it here.');
-  for (const { type, params } of model) {
+  for (const {type, params} of model) {
     const args = Object.entries(params)
       .filter(([key, value]) => key !== 'stride' || value)
       .map(([key, value]) => key + '=' + pythonValue(value));
@@ -488,7 +477,7 @@ function bindCodeResize() {
   handle.addEventListener('pointerdown', event => {
     if (event.button !== 0 || drag) return;
     handle.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, y: event.clientY, height: panel.offsetHeight };
+    drag = {id: event.pointerId, y: event.clientY, height: panel.offsetHeight};
   });
   handle.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
@@ -498,10 +487,8 @@ function bindCodeResize() {
   handle.addEventListener('lostpointercapture', () => { drag = null; });
   handle.addEventListener('dblclick', () => { preferred = null; resize(); });
   handle.addEventListener('keydown', event => {
-    const heights = {
-      ArrowUp: panel.offsetHeight + 24, ArrowDown: panel.offsetHeight - 24,
-      Home: 0, End: workspace.clientHeight, Enter: null
-    };
+    const heights = {ArrowUp: panel.offsetHeight + 24, ArrowDown: panel.offsetHeight - 24,
+      Home: 0, End: workspace.clientHeight, Enter: null};
     if (!Object.hasOwn(heights, event.key)) return;
     event.preventDefault();
     preferred = heights[event.key];
@@ -614,18 +601,18 @@ function animateWorkspaceOpening(taskKey) {
     <svg viewBox="0 0 240 168" aria-hidden="true">
       <g transform="translate(52 38)">
         <g class="snap-piece" style="--offset:30px">
-          <path fill="${categoryMeta.events.color}" d="${pieceOutline(112, 34, 'hat')}"/>
+          <path fill="${categoryMeta.events.color}" d="${pieceOutline(112,34,'hat')}"/>
           <path d="M32 14v3m23-3v3m-16 1q4.5 6 9 0" stroke-width="3"/>
           <path d="M24 21h4m31 0h4" stroke="#ed9294" stroke-width="4"/>
         </g>
         <g transform="translate(0 32)">
           <path class="snap-piece" style="--offset:-40px;animation-delay:340ms"
-            fill="${tasks[taskKey].color}" d="${pieceOutline(136, 34, 'layer')}"/>
+            fill="${tasks[taskKey].color}" d="${pieceOutline(136,34,'layer')}"/>
         </g>
         <g transform="translate(0 64)">
           <path class="snap-piece" style="--offset:36px;animation-delay:680ms"
             fill="${taskKey === 'regression' ? categoryMeta.basic.color : categoryMeta.activation.color}"
-            d="${pieceOutline(96, 34, 'layer')}"/>
+            d="${pieceOutline(96,34,'layer')}"/>
         </g>
       </g>
       <g class="snap-stars" fill="#ffe887">
@@ -752,10 +739,6 @@ function bindEvents() {
     if (duplicate) duplicateBlock(duplicate.dataset.duplicate);
     if (help) { const block = blockCatalog[help.dataset.blockHelp]; showHelp(help, block.name, block.help); }
   });
-  $('#networkColumn').addEventListener('input', event => {
-    const kernel = event.target.closest('.square-kernel');
-    if (kernel) kernel.querySelector('.kernel-copy').value = event.target.value;
-  });
   $('#networkColumn').addEventListener('change', event => {
     const input = event.target.closest('[data-param]');
     if (!input) return;
@@ -776,7 +759,7 @@ function bindEvents() {
     } else {
       block[param] = input.type === 'checkbox' ? input.checked
         : input.type === 'number' ? (input.value === '' && input.placeholder ? '' : Number(input.value))
-          : input.value;
+        : input.value;
     }
     updateSummary();   // parameter count follows the edit
     saveProject();

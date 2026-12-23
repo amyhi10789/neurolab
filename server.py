@@ -38,9 +38,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, SecretStr, StrictInt
 
 import chat
+import community
 
 app = FastAPI(title='NeuroLab')
 app.include_router(chat.router)   # POST /chat, the study helper
+app.include_router(community.router)   # POST /community/..., the shared project gallery
 lookup_app = registry.app
 PAGES_ORIGIN = 'https://amyhi10789.github.io'
 RENDER_ORIGIN = 'https://neurolab-q5z3.onrender.com'

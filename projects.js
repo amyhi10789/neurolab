@@ -144,8 +144,13 @@ function renderProjects() {
 
 async function deleteProject(project) {
   if (account) {
-    // The owner may have published from another tab since this one loaded.
-    if (communityReady) await managePublication(project.id, 'unpublish');
+    // The owner may have published from another tab since this one loaded. If this project is known to be
+    // published, the listing must come down first. If it isn't, an unreachable community service shouldn't
+    // stop the delete.
+    if (communityReady) {
+      try { await managePublication(project.id, 'unpublish'); }
+      catch (err) { if (published.has(project.id)) throw err; }
+    }
     await writeProject('delete', {id: project.id});
   }
   projects.delete(project.id);

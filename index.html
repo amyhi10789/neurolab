@@ -380,34 +380,12 @@
     </div>
     <footer class="home-footer">
       <nav aria-label="NeuroLab policies">
-        <button type="button" data-policy="guidelines">Community Guidelines</button>
-        <button type="button" data-policy="terms">Terms of Service</button>
-        <button type="button" data-policy="privacy">Privacy Policy</button>
+        <a href="guidelines.html" target="_blank" rel="noopener">Community Guidelines</a>
+        <a href="terms.html" target="_blank" rel="noopener">Terms of Service</a>
+        <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>
       </nav>
     </footer>
   </div>
-
-  <dialog id="policyDialog" aria-labelledby="policyTitle">
-    <form method="dialog"><button class="icon-button" aria-label="Close" autofocus>×</button></form>
-    <h2 id="policyTitle"></h2>
-    <small>Draft for review</small>
-    <section id="guidelines" hidden>
-      <p>Share projects that help people learn. Give your project a clear title and credit anyone whose ideas you used.</p>
-      <p>Keep your username and project titles friendly. Leave out real names, email addresses, school names and other personal details.</p>
-      <p>Respect other creators. Use Remix to build on their work. If something makes you uncomfortable, tell a trusted adult.</p>
-    </section>
-    <section id="terms" hidden>
-      <p>NeuroLab is a place to build and test models for learning. Follow the Community Guidelines and only share work you have permission to publish.</p>
-      <p>Keep your password private. If you’re under 13, ask a parent or guardian to approve your account.</p>
-      <p>Publishing lets anyone view your project and signed-in members remix it. Unpublishing removes the listing. Copies already saved by others remain available to them.</p>
-    </section>
-    <section id="privacy" hidden>
-      <p>Guest projects stay in the open tab. When you sign in, NeuroLab saves your projects to your account using Firebase.</p>
-      <p>NeuroLab uses account details such as your username, name, birthday and email or guardian email for sign-in, account recovery and age-related permissions.</p>
-      <p>Publishing makes your username, project title, blocks and settings public. Keep personal information out of shared projects.</p>
-      <p>Training can run in your browser or on the server. The AI helper sends your questions and model details to Anthropic. Avoid sharing personal information in chat.</p>
-    </section>
-  </dialog>
 
   <template id="profileTemplate">
     <button hidden class="profile-button" type="button" aria-label="Profile" title="Profile" aria-expanded="false">

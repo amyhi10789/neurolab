@@ -1,0 +1,25 @@
+@font-face{font-family:Nunito;src:url("fonts/files/nunito-latin-wght-normal.woff2") format("woff2");font-weight:200 1000;font-display:swap}
+:root{--ink:#392f44;--muted:#736b7e;--line:#eae4eb;--paper:#fffefa;--violet:#7250ae;--mist:#f3edff;font:650 16px/1.65 Nunito,"Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(#dfd9e4 1px,transparent 1.15px) 0 0/22px 22px,var(--paper)}
+a{color:var(--violet)}
+.legal-top{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:760px;margin:0 auto;padding:18px 20px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:950;font-size:20px;letter-spacing:-.5px;color:var(--ink);text-decoration:none}
+.brand img{width:30px;height:30px}
+.back{font-weight:850;text-decoration:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px}
+.back:hover{background:var(--mist)}
+main{max-width:760px;margin:0 auto 40px;padding:28px 28px 36px;background:#fff;border:1px solid var(--line);border-radius:18px}
+h1{margin:0 0 4px;font-size:32px;letter-spacing:-1px;font-weight:950;line-height:1.15}
+.updated{margin:0 0 22px;color:var(--muted);font-size:14px}
+h2{margin:30px 0 6px;font-size:21px;letter-spacing:-.4px;font-weight:900}
+p,ul{margin:0 0 12px}
+ul{padding-left:22px}
+li{margin-bottom:5px}
+table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border:1px solid var(--line)}
+th{background:var(--mist);font-weight:900}
+.summary{background:var(--mist);border-radius:14px;padding:14px 18px;margin:0 0 6px}
+.summary ul{margin:6px 0 0}
+footer{max-width:760px;margin:0 auto;padding:0 20px 36px;display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--muted);font-size:14px}
+footer a{font-weight:850}
+@media(max-width:600px){main{margin:0 12px 28px;padding:20px 18px}h1{font-size:26px}table{font-size:14px}}

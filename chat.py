@@ -9,13 +9,16 @@ import logging
 import os
 import threading
 import time
+from pathlib import Path
 from typing import Literal
 
 import requests
+from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 router = APIRouter()
+load_dotenv(Path(__file__).with_name('.env'), override=False)
 
 API_URL = 'https://api.openai.com/v1/chat/completions'
 MODEL = os.environ.get('NEUROLAB_OPENAI_MODEL', 'gpt-4.1-mini')

@@ -1,6 +1,7 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
 
 fastapi
+python-dotenv
 requests>=2.31
 firebase-admin>=6.5,<8
 argon2-cffi>=23.1

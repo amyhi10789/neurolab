@@ -173,19 +173,42 @@
     return {back, extra};
   }
 
-  function paint() {
-    const style = STYLES.find(item => item.key === choice.style) || STYLES[0];
-    for (const svg of document.querySelectorAll('.mascot')) {
-      if (!svg.querySelector('[data-bc-front]')) continue;
-      const {back, extra} = layers(svg);
-      svg.querySelector('[data-bc-front]').setAttribute('d', style.front);
-      back.innerHTML = style.back;
-      extra.innerHTML = style.extra;
-      for (const part of parts) {
-        for (const piece of svg.querySelectorAll(`[data-buddy-part="${part.key}"]`)) piece.setAttribute('fill', choice[part.key]);
-      }
+  function paintInto(svg, look) {
+    const style = STYLES.find(item => item.key === look.style) || STYLES[0];
+    if (!svg.querySelector('[data-bc-front]')) return;
+    const {back, extra} = layers(svg);
+    svg.querySelector('[data-bc-front]').setAttribute('d', style.front);
+    back.innerHTML = style.back;
+    extra.innerHTML = style.extra;
+    for (const part of parts) {
+      for (const piece of svg.querySelectorAll(`[data-buddy-part="${part.key}"]`)) piece.setAttribute('fill', look[part.key]);
     }
   }
+
+  function paint() {
+    // Faces drawn for other people's profiles keep their own look.
+    for (const svg of document.querySelectorAll('.mascot:not([data-coach-fixed])')) paintInto(svg, choice);
+  }
+
+  // Used by public profiles: a round-ready picture of anyone's coach, or the current student's own.
+  window.neurolabCoach = {
+    mine: () => ({...choice}),
+    face(look) {
+      const svg = mascot.cloneNode(true);
+      svg.querySelector('.bc-edit')?.remove();
+      svg.querySelector('title')?.remove();
+      svg.querySelector('.shadow')?.remove();
+      for (const attribute of ['role', 'tabindex', 'aria-label', 'aria-haspopup']) svg.removeAttribute(attribute);
+      svg.setAttribute('class', 'mascot pp-face');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('viewBox', '1 -8 72 72');
+      svg.removeAttribute('width');
+      svg.removeAttribute('height');
+      svg.dataset.coachFixed = '';
+      paintInto(svg, {...DEFAULT, ...clean(look)});
+      return svg;
+    }
+  };
 
   // ---- Styles ------------------------------------------------------------------------
   const css = document.createElement('style');

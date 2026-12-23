@@ -39,10 +39,12 @@ from pydantic import BaseModel, SecretStr, StrictInt
 
 import chat
 import community
+import public_profiles
 
 app = FastAPI(title='NeuroLab')
 app.include_router(chat.router)   # POST /chat, the study helper
 app.include_router(community.router)   # POST /community/..., the shared project gallery
+app.include_router(public_profiles.router)   # POST /profiles/..., public profiles and username search
 lookup_app = registry.app
 PAGES_ORIGIN = 'https://amyhi10789.github.io'
 RENDER_ORIGIN = 'https://neurolab-q5z3.onrender.com'
@@ -618,6 +620,6 @@ app.mount('/fonts', StaticFiles(directory=ROOT / 'fonts'), name='fonts')
 def frontend(asset: str = 'index.html'):
     if asset not in {'index.html', 'brain.svg', 'styles.css', 'app.js', 'training.js', 'chat.js',
                      'projects.js', 'workspace.js', 'pieces.js', 'accounts.js', 'profile.js', 'firebase-config.js',
-                     'browser-trainer.js', 'buddy.js', 'privacy.html', 'terms.html', 'guidelines.html', 'legal.css'}:
+                     'browser-trainer.js', 'buddy.js', 'publicprofile.js', 'privacy.html', 'terms.html', 'guidelines.html', 'legal.css'}:
         raise HTTPException(404)
     return FileResponse(ROOT / asset)

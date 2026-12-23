@@ -877,3 +877,40 @@ async function init() {
 }
 
 init();
+
+(() => {
+  const menu = document.getElementById('mobileProjectMenu');
+  const content = menu.querySelector('.mobile-menu-content');
+  const modes = menu.querySelector('.mobile-mode-row');
+  const phone = matchMedia('(max-width: 720px)');
+  const controls = [
+    ['#modeToggle', modes], ['#modeHelp', modes], ['#newProjectButton', content],
+    ['#resetButton', content], ['.topbar .account-actions', content]
+  ].map(([selector, target]) => {
+    const element = document.querySelector(selector);
+    const home = document.createComment('desktop control');
+    element.before(home);
+    return {element, home, target};
+  });
+  function arrange() {
+    menu.open = false;
+    for (const {element, home, target} of controls) {
+      if (phone.matches) target.append(element);
+      else home.after(element);
+    }
+  }
+  arrange();
+  phone.addEventListener('change', arrange);
+  document.addEventListener('pointerdown', event => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
+  menu.addEventListener('click', event => {
+    if (event.target.closest('#newProjectButton, #resetButton, a, .profile-menu button')) menu.open = false;
+  });
+})();

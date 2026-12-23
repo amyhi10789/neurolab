@@ -2994,3 +2994,20 @@ body:has(#settingsPage:not([hidden])) :is(.app-shell, #taskModal, #emailBanner) 
 @media (max-width: 900px) { #communityGrid { --cards: 4 } }
 @media (max-width: 790px) { #communityGrid { --cards: 2 } }
 @media (max-width: 390px) { #communityGrid { --cards: 1 } }
+
+/* Keep the phone header focused on building and training. */
+#mobileProjectMenu { display: none }
+@media (max-width: 720px) {
+  #mobileProjectMenu { display: block; position: relative; color: var(--ink) }
+  #mobileProjectMenu summary { cursor: pointer; padding: 9px; font-weight: 800; color: var(--violet) }
+  .mobile-menu-content {
+    position: absolute; z-index: 20; right: 0; top: 100%; width: min(240px, 90vw);
+    display: grid; gap: 12px; padding: 14px; background: white; border: 1px solid var(--line);
+    border-radius: 16px; box-shadow: 0 8px 24px #37264120;
+  }
+  .mobile-mode-row { display: flex; align-items: center; gap: 8px }
+  .mobile-mode-row #modeToggle { flex-direction: row }
+  .mobile-menu-content #newProjectButton, .mobile-menu-content #resetButton { width: auto; font-size: 14px; gap: 8px; justify-content: flex-start }
+  .mobile-menu-content #resetButton::after { content: "Reset workspace" }
+  .topbar .lab-toggle { width: auto; white-space: nowrap; padding-inline: 10px }
+}

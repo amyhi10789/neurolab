@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -352,6 +353,28 @@ class Report(BaseModel):
 
 recent_reports = {}
 
+# server.py sets this to its send_mail function, so a report also reaches a person by email.
+mailer = None
+REPORT_EMAIL = os.environ.get('NEUROLAB_REPORT_EMAIL', 'nrly.noreply@gmail.com')
+
+
+def notify_report(username, reason):
+    # Sent in the background and never allowed to fail the report: the report is already saved in Firestore.
+    if not mailer:
+        return
+
+    def send():
+        try:
+            mailer(REPORT_EMAIL, f'NeuroLab profile report: @{username}',
+                   f'Someone reported the profile @{username} for: {reason}.\n\n'
+                   'Search for that username in NeuroLab to look at the profile. If it breaks the Community '
+                   'Guidelines, hide or remove it in the Firebase console (profiles and profileReports).\n\n'
+                   'Reports are anonymous, so there is no reporter to reply to.')
+        except Exception as error:
+            logging.getLogger('uvicorn.error').error('Report email failed: %s', type(error).__name__)
+
+    threading.Thread(target=send, daemon=True).start()
+
 
 @router.post('/report')
 @registry.cloud_operation
@@ -368,4 +391,5 @@ def report(item: Report, request: Request):
         recent_reports.clear()
     database().collection('profileReports').add(dict(
         username=item.username.lower(), reason=item.reason, time=firestore.SERVER_TIMESTAMP))
+    notify_report(item.username, item.reason)
     return dict(ok=True)

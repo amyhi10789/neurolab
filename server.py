@@ -288,6 +288,9 @@ def send_mail(address, subject, body):
         raise HTTPException(503, 'Email delivery failed. Please try again later.') from None
 
 
+public_profiles.mailer = send_mail      # profile reports are also emailed (to NEUROLAB_REPORT_EMAIL, default nrly.noreply@gmail.com)
+
+
 def validate_address(address):
     if (len(address) > 254 or address.lower().endswith('.invalid') or
             not re.fullmatch(r"[A-Za-z0-9_.+%'-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,63}", address)):

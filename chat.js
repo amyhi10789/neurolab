@@ -61,6 +61,8 @@
   const panel = $c('chatPanel'), log = $c('chatLog'), input = $c('chatInput'), send = $c('chatSend');
   const turns = [];                 // what we send: only the real conversation, never the greeting
   let busy = false;
+  let session = 0;                  // goes up every time the chat is reset, so late replies from an old project are dropped
+  let controller = null;            // the question being answered right now, so a reset can cancel it
   const grip = $c('chatResize');
   const toolbar = workspace.querySelector('.workspace-toolbar');
   const zoom = workspace.querySelector('.view-controls');
@@ -153,6 +155,7 @@
   }
 
   async function ask(text) {
+    syncProject();
     text = text.trim();
     if (!text || busy) return;
     busy = true;
@@ -162,13 +165,17 @@
     turns.push({role: 'user', content: text});
     input.value = '';
     const waiting = bubble('bot wait', 'Thinking…');
+    const mine = session;
+    controller = new AbortController();
     try {
-      const response = await postJSON('/chat', {messages: turns.slice(-10), context: projectContext()});
+      const response = await postJSON('/chat', {messages: turns.slice(-10), context: projectContext()}, controller.signal);
       const {reply} = await response.json();
+      if (mine !== session) return;   // the chat was reset while this was loading
       waiting.remove();
       bubble('bot', reply);
       turns.push({role: 'assistant', content: reply});
     } catch (error) {
+      if (mine !== session) return;
       waiting.remove();
       turns.pop();                    // let them ask again
       const message = error.message || '';
@@ -187,7 +194,37 @@
     input.focus();
   }
 
-  $c('chatLaunch').addEventListener('click', () => setOpen(panel.hidden));
+  // Every project starts with a fresh chat: app.js calls this whenever a project, sample, community project or
+  // remix is opened. The panel closes, and the next time it opens it greets the student again.
+  function resetChat() {
+    session++;
+    controller?.abort();
+    controller = null;
+    turns.length = 0;
+    log.replaceChildren();
+    $c('chatSuggest').replaceChildren();
+    input.value = '';
+    busy = false;
+    send.disabled = false;
+    setOpen(false);
+  }
+  window.resetHelperChat = resetChat;
+
+  // The chat also notices a different project on its own, so it resets even if nothing calls resetHelperChat.
+  function projectKey() {
+    try { return state.community ? 'community:' + state.community : state.projectId || 'none'; }
+    catch { return 'none'; }
+  }
+  let currentKey = projectKey();
+  function syncProject() {
+    const key = projectKey();
+    if (key === currentKey) return;
+    currentKey = key;
+    resetChat();
+  }
+  setInterval(syncProject, 300);
+
+  $c('chatLaunch').addEventListener('click', () => { syncProject(); setOpen(panel.hidden); });
   $c('chatClose').addEventListener('click', () => { setOpen(false); $c('chatLaunch').focus(); });
   $c('chatForm').addEventListener('submit', event => { event.preventDefault(); ask(input.value); });
   panel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); $c('chatLaunch').focus(); } });
